@@ -4,7 +4,7 @@ import { Building2, Plus, Scale, Trash2, WalletCards, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { calculateWalletBalances, rupiah } from '../lib/financeDataV35';
+import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 
 const emptyForm = { item_type: 'asset', name: '', value: '', category: '' };
 
@@ -26,8 +26,8 @@ export default function NetWorthV36() {
     const [itemRes, walletRes, txRes, transferRes, adjustmentRes, debtRes, paymentRes] = await Promise.all([
       supabase.from('net_worth_items').select('*').eq('user_id', user.id).order('created_at'),
       supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at'),
-      supabase.from('transactions').select('amount, wallet_id, transaction_date, categories(type)').eq('user_id', user.id),
-      supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date').eq('user_id', user.id),
+      fetchAllUserRows(() => supabase.from('transactions').select('amount, wallet_id, transaction_date, created_at, categories(type)').eq('user_id', user.id)),
+      fetchAllUserRows(() => supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at').eq('user_id', user.id)),
       supabase.from('wallet_adjustments').select('amount, wallet_id, adjustment_date, actual_balance, created_at').eq('user_id', user.id),
       supabase.from('debts').select('*').eq('user_id', user.id),
       supabase.from('debt_payments').select('*').eq('user_id', user.id),
@@ -176,7 +176,7 @@ export default function NetWorthV36() {
             </section>
 
             <div className="liquid-nav rounded-[1.8rem] p-4 mt-5 text-xs text-slate-500 dark:text-slate-400">
-              Saldo dompet, utang, dan piutang ditarik otomatis. Gunakan item manual hanya untuk aset/kewajiban yang belum punya modul sendiri—misalnya deposito, emas, atau cicilan di luar Debt Tracker.
+              Saldo dompet, utang, dan piutang ditarik otomatis. Gunakan item manual hanya untuk aset/kewajiban yang belum punya modul sendiri, misalnya deposito, emas, atau cicilan di luar Debt Tracker.
             </div>
           </>
         )}

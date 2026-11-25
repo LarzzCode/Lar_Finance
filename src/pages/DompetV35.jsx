@@ -21,7 +21,7 @@ import { id } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { calculateWalletBalances, rupiah } from '../lib/financeDataV35';
+import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 
 export default function DompetV35() {
   const { user } = useAuth();
@@ -42,17 +42,21 @@ export default function DompetV35() {
     setLoading(true);
     const [walletRes, txRes, transferRes, adjustmentRes] = await Promise.all([
       supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at'),
-      supabase
-        .from('transactions')
-        .select('id, amount, wallet_id, transaction_date, description, created_at, categories(name, type)')
-        .eq('user_id', user.id)
-        .order('transaction_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('transfers')
-        .select('id, amount, from_wallet_id, to_wallet_id, transfer_date, note, created_at')
-        .eq('user_id', user.id)
-        .order('transfer_date', { ascending: false }),
+      fetchAllUserRows(() =>
+        supabase
+          .from('transactions')
+          .select('id, amount, wallet_id, transaction_date, description, created_at, categories(name, type)')
+          .eq('user_id', user.id)
+          .order('transaction_date', { ascending: false })
+          .order('created_at', { ascending: false })
+      ),
+      fetchAllUserRows(() =>
+        supabase
+          .from('transfers')
+          .select('id, amount, from_wallet_id, to_wallet_id, transfer_date, note, created_at')
+          .eq('user_id', user.id)
+          .order('transfer_date', { ascending: false })
+      ),
       supabase
         .from('wallet_adjustments')
         .select('amount, wallet_id, adjustment_date, actual_balance, created_at')

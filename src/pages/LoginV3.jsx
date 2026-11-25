@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Moon, ShieldCheck, Sparkles, Sun, UserRound, WalletCards } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, Moon, ShieldCheck, Sparkles, Sun, UserRound, WalletCards } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../context/ThemeContext';
@@ -23,18 +23,14 @@ export default function LoginV3() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => { setView(authViewFromPath(location.pathname)); }, [location.pathname]);
-
-  const go = (next) => {
+  useEffect(() => {
+    setView(authViewFromPath(location.pathname));
     setPassword('');
     setConfirmPassword('');
-    if (next === 'register') navigate('/register');
-    else if (next === 'forgot') navigate('/forgot-password');
-    else if (next === 'reset') navigate('/reset-password');
-    else navigate('/login');
-  };
+  }, [location.pathname]);
 
   const ensureDefaultWallet = async (userId) => {
     const { data: existingWallets, error: walletReadError } = await supabase.from('wallets').select('id').eq('user_id', userId).limit(1);
@@ -51,7 +47,7 @@ export default function LoginV3() {
       setLoading(false);
       if (error) return toast.error(error.message);
       toast.success('Link reset password sudah dikirim ke email');
-      return go('login');
+      return navigate('/login');
     }
 
     if (view === 'reset') {
@@ -63,7 +59,7 @@ export default function LoginV3() {
       if (error) return toast.error(error.message);
       await supabase.auth.signOut();
       toast.success('Password berhasil diperbarui. Silakan masuk lagi.');
-      return go('login');
+      return navigate('/login');
     }
 
     if (view === 'register' && !fullName.trim()) return toast.error('Nama lengkap wajib diisi');
@@ -90,7 +86,7 @@ export default function LoginV3() {
           navigate('/');
         } else {
           toast.success('Akun dibuat. Cek email untuk konfirmasi lalu masuk.');
-          go('login');
+          navigate('/login');
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -117,61 +113,217 @@ export default function LoginV3() {
         ? 'Gunakan password baru minimal 6 karakter yang mudah kamu ingat.'
         : 'Lanjutkan pencatatan dan planning keuanganmu.';
 
-  return (
-    <main className="min-h-screen flex items-center justify-center px-4 py-6 md:p-8 text-slate-900 dark:text-slate-100 relative overflow-hidden">
-      <button onClick={toggleTheme} aria-label="Ganti tema" className="fixed z-20 right-5 top-5 w-11 h-11 rounded-2xl liquid-nav flex items-center justify-center text-slate-500 dark:text-slate-300">{isDark ? <Sun size={17} /> : <Moon size={17} />}</button>
+  const confirmMatches = confirmPassword.length > 0 && password === confirmPassword;
+  const confirmMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
-      <div className="relative z-10 w-full max-w-6xl grid lg:grid-cols-[1.04fr_.96fr] gap-4 lg:gap-5">
-        <section className="hidden lg:flex rounded-[2.7rem] p-10 xl:p-14 min-h-[680px] flex-col justify-between relative overflow-hidden bg-[linear-gradient(145deg,rgba(8,15,28,.96),rgba(30,41,59,.88))] text-white border border-white/10 shadow-[0_28px_90px_rgba(15,23,42,.16)]">
-          <div className="absolute -right-24 -top-20 w-80 h-80 rounded-full bg-sky-400/15 blur-3xl" />
-          <div className="absolute -left-24 -bottom-20 w-72 h-72 rounded-full bg-emerald-400/10 blur-3xl" />
+  return (
+    <main className="min-h-screen flex items-center justify-center px-4 py-5 md:p-6 text-slate-900 dark:text-slate-100 relative overflow-hidden">
+      <div className="relative z-10 w-full max-w-6xl grid lg:grid-cols-[1.04fr_.96fr] gap-4 lg:gap-5 items-stretch">
+        <section className="hidden lg:flex liquid-nav rounded-[2.5rem] p-9 xl:p-12 flex-col justify-between relative overflow-hidden">
+          <div className="absolute -right-24 -top-20 w-80 h-80 rounded-full bg-indigo-400/15 dark:bg-sky-400/15 blur-3xl pointer-events-none" />
+          <div className="absolute -left-24 -bottom-20 w-72 h-72 rounded-full bg-emerald-400/12 dark:bg-emerald-400/10 blur-3xl pointer-events-none" />
           <div className="relative">
-            <div className="w-12 h-12 rounded-2xl bg-white/95 text-slate-950 flex items-center justify-center font-semibold text-lg mb-10">LF.</div>
-            <p className="text-[10px] uppercase tracking-[0.18em] text-slate-400 font-medium mb-3">Lar Finance V3</p>
-            <h1 className="text-5xl xl:text-[4rem] font-semibold tracking-[-0.055em] leading-[1.02] max-w-xl">Uang lebih jelas. Pikiran lebih tenang.</h1>
-            <p className="text-slate-400 text-base leading-relaxed max-w-lg mt-6">Cashflow, dompet, budget, tagihan, dan target tabungan dalam pengalaman yang ringan untuk dipakai setiap hari.</p>
+            <div className="w-12 h-12 rounded-2xl liquid-primary text-white flex items-center justify-center font-semibold text-lg mb-8">LF.</div>
+            <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 font-semibold mb-3">Lar Finance V3</p>
+            <h1 className="text-4xl xl:text-[3.5rem] font-semibold tracking-[-0.05em] leading-[1.05] max-w-xl text-slate-900 dark:text-white">
+              Uang lebih jelas. Pikiran lebih tenang.
+            </h1>
+            <p className="text-slate-600 dark:text-slate-400 text-base leading-relaxed max-w-lg mt-5">
+              Cashflow, dompet, budget, tagihan, dan target tabungan dalam pengalaman yang ringan untuk dipakai setiap hari.
+            </p>
           </div>
-          <div className="relative grid grid-cols-3 gap-3">
+          <div className="relative grid grid-cols-3 gap-3 mt-10">
             {[
               [WalletCards, 'Cashflow', 'Baca ritme bulanan'],
               [ShieldCheck, 'Private', 'Data per akun'],
               [Sparkles, 'Planning', 'Budget & goals'],
-            ].map(([Icon, label, description]) => <div key={label} className="rounded-[1.4rem] border border-white/10 bg-white/[.045] p-4 backdrop-blur-xl"><Icon size={18} className="text-slate-300 mb-3" /><p className="font-medium text-sm">{label}</p><p className="text-[11px] leading-relaxed text-slate-500 mt-1">{description}</p></div>)}
+            ].map(([Icon, label, description]) => (
+              <div key={label} className="rounded-[1.4rem] border border-slate-300/60 dark:border-white/10 bg-white/55 dark:bg-white/[.045] p-4 backdrop-blur-xl">
+                <Icon size={18} className="text-indigo-600 dark:text-slate-300 mb-3" />
+                <p className="font-semibold text-sm text-slate-900 dark:text-white">{label}</p>
+                <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400 mt-1">{description}</p>
+              </div>
+            ))}
           </div>
         </section>
 
-        <section className="liquid-nav rounded-[2.7rem] p-6 sm:p-9 md:p-12 lg:p-14 flex items-center min-h-[620px]">
+        <section className="liquid-nav rounded-[2.5rem] px-6 py-7 sm:p-9 lg:p-11 flex items-center">
           <div className="w-full max-w-md mx-auto">
-            <div className="lg:hidden flex items-center justify-between mb-10"><div className="w-11 h-11 rounded-2xl liquid-primary text-white flex items-center justify-center font-semibold">LF.</div><span className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-400">Lar Finance V3</span></div>
+            <div className="flex items-center justify-between gap-3 mb-6">
+              <div className="flex items-center gap-2.5 lg:hidden">
+                <div className="w-10 h-10 rounded-2xl liquid-primary text-white flex items-center justify-center font-semibold text-sm">LF.</div>
+                <span className="text-[10px] uppercase tracking-[0.16em] font-semibold text-slate-500 dark:text-slate-400">Lar Finance V3</span>
+              </div>
+              <span className="hidden lg:inline-block text-[10px] uppercase tracking-[0.17em] font-semibold text-slate-500 dark:text-slate-400">
+                {isRegister ? 'Create account' : isForgot ? 'Account recovery' : isReset ? 'New password' : 'Welcome back'}
+              </span>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+                title={isDark ? 'Mode terang' : 'Mode gelap'}
+                className="w-10 h-10 rounded-2xl liquid-nav-pill flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
+              >
+                {isDark ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+            </div>
 
-            {(isForgot || isReset) && <button onClick={() => go('login')} className="inline-flex items-center gap-2 text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 mb-6"><ArrowLeft size={15} /> Kembali ke login</button>}
+            {(isForgot || isReset) && (
+              <Link to="/login" className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 mb-5">
+                <ArrowLeft size={15} /> Kembali ke login
+              </Link>
+            )}
 
             <AnimatePresence mode="wait">
               <motion.div key={view} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
-                <p className="text-[10px] uppercase tracking-[0.17em] font-medium text-slate-400 mb-2">{isRegister ? 'Create account' : isForgot ? 'Account recovery' : isReset ? 'New password' : 'Welcome back'}</p>
-                <h2 className="text-3xl md:text-[2.5rem] font-semibold tracking-[-0.045em] leading-tight">{title}</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mt-3 mb-8">{subtitle}</p>
+                <p className="lg:hidden text-[10px] uppercase tracking-[0.17em] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  {isRegister ? 'Create account' : isForgot ? 'Account recovery' : isReset ? 'New password' : 'Welcome back'}
+                </p>
+                <h2 className="text-2xl sm:text-3xl md:text-[2.25rem] font-semibold tracking-[-0.045em] leading-tight">{title}</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed mt-2 mb-6">{subtitle}</p>
               </motion.div>
             </AnimatePresence>
 
-            <form onSubmit={handleAuth} className="space-y-4">
-              {isRegister && <label className="block"><span className="text-[11px] font-medium text-slate-500 ml-1">Nama lengkap</span><div className="relative mt-1"><UserRound size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input autoFocus type="text" autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Nama lengkap" className="w-full pl-11 pr-4 py-4 rounded-2xl font-medium outline-none" /></div></label>}
+            <form onSubmit={handleAuth} className="space-y-3.5">
+              {isRegister && (
+                <label htmlFor="auth-fullname" className="block">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 ml-1">Nama lengkap</span>
+                  <div className="relative mt-1">
+                    <UserRound size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      id="auth-fullname"
+                      name="fullName"
+                      autoFocus
+                      type="text"
+                      autoComplete="name"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Nama lengkap"
+                      className="w-full pl-11 pr-4 py-3.5 rounded-2xl font-medium outline-none"
+                    />
+                  </div>
+                </label>
+              )}
 
-              {!isReset && <label className="block"><span className="text-[11px] font-medium text-slate-500 ml-1">Email</span><div className="relative mt-1"><Mail size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input autoFocus={!isRegister} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@email.com" className="w-full pl-11 pr-4 py-4 rounded-2xl font-medium outline-none" /></div></label>}
+              {!isReset && (
+                <label htmlFor="auth-email" className="block">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 ml-1">Email</span>
+                  <div className="relative mt-1">
+                    <Mail size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      id="auth-email"
+                      name="email"
+                      autoFocus={!isRegister}
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="nama@email.com"
+                      className="w-full pl-11 pr-4 py-3.5 rounded-2xl font-medium outline-none"
+                    />
+                  </div>
+                </label>
+              )}
 
-              {!isForgot && <label className="block"><span className="text-[11px] font-medium text-slate-500 ml-1">{isReset ? 'Password baru' : 'Password'}</span><div className="relative mt-1"><LockKeyhole size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input type={showPassword ? 'text' : 'password'} autoComplete={isRegister || isReset ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimal 6 karakter" className="w-full pl-11 pr-12 py-4 rounded-2xl font-medium outline-none" /><button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>}
+              {!isForgot && (
+                <label htmlFor="auth-password" className="block">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 ml-1">{isReset ? 'Password baru' : 'Password'}</span>
+                  <div className="relative mt-1">
+                    <LockKeyhole size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      id="auth-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={isRegister || isReset ? 'new-password' : 'current-password'}
+                      minLength={6}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimal 6 karakter"
+                      className="w-full pl-11 pr-12 py-3.5 rounded-2xl font-medium outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((value) => !value)}
+                      aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                      title={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </label>
+              )}
 
-              {(isRegister || isReset) && <label className="block"><span className="text-[11px] font-medium text-slate-500 ml-1">Konfirmasi password</span><div className="relative mt-1"><LockKeyhole size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input type={showPassword ? 'text' : 'password'} autoComplete="new-password" required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi password" className="w-full pl-11 pr-4 py-4 rounded-2xl font-medium outline-none" /></div></label>}
+              {(isRegister || isReset) && (
+                <label htmlFor="auth-confirm-password" className="block">
+                  <div className="flex items-center justify-between ml-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Konfirmasi password</span>
+                    {confirmMatches && (
+                      <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-300 inline-flex items-center gap-1">
+                        <CheckCircle2 size={12} /> Cocok
+                      </span>
+                    )}
+                    {confirmMismatch && (
+                      <span className="text-[11px] font-medium text-rose-500">Belum sama</span>
+                    )}
+                  </div>
+                  <div className="relative mt-1">
+                    <LockKeyhole size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      id="auth-confirm-password"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Ulangi password"
+                      className="w-full pl-11 pr-12 py-3.5 rounded-2xl font-medium outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((value) => !value)}
+                      aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                      title={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    >
+                      {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </label>
+              )}
 
-              {view === 'login' && <div className="flex justify-end"><button type="button" onClick={() => go('forgot')} className="text-xs font-medium text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">Lupa password?</button></div>}
+              {view === 'login' && (
+                <div className="flex justify-end">
+                  <Link to="/forgot-password" className="text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200">
+                    Lupa password?
+                  </Link>
+                </div>
+              )}
 
-              <motion.button whileTap={{ scale: 0.985 }} type="submit" disabled={loading} className="w-full py-4 rounded-2xl liquid-primary text-white font-medium disabled:opacity-60 flex items-center justify-center gap-2 mt-2">
+              <motion.button whileTap={{ scale: 0.985 }} type="submit" disabled={loading} className="w-full py-3.5 rounded-2xl liquid-primary text-white font-semibold disabled:opacity-60 flex items-center justify-center gap-2 mt-2">
                 {loading ? 'Memproses…' : isRegister ? 'Buat akun' : isForgot ? 'Kirim link reset' : isReset ? 'Simpan password baru' : 'Masuk'}
                 {!loading && <ArrowRight size={17} />}
               </motion.button>
             </form>
 
-            {!isForgot && !isReset && <div className="mt-7 pt-7 border-t border-white/50 dark:border-white/10 text-center"><p className="text-sm text-slate-500 dark:text-slate-400 mb-3">{isRegister ? 'Sudah punya akun?' : 'Belum punya akun?'}</p><button onClick={() => go(isRegister ? 'login' : 'register')} className="text-sm font-medium text-slate-900 dark:text-white hover:opacity-70">{isRegister ? 'Masuk ke akun' : 'Buat akun gratis'}</button></div>}
+            {!isForgot && !isReset && (
+              <div className="mt-6 pt-5 border-t border-slate-200/80 dark:border-white/10 text-center">
+                <p className="text-sm text-slate-600 dark:text-slate-400 mb-2">
+                  {isRegister ? 'Sudah punya akun?' : 'Belum punya akun?'}
+                </p>
+                <Link
+                  to={isRegister ? '/login' : '/register'}
+                  className="inline-block text-sm font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
+                >
+                  {isRegister ? 'Masuk ke akun' : 'Buat akun gratis'}
+                </Link>
+              </div>
+            )}
           </div>
         </section>
       </div>

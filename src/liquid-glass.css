@@ -1,4 +1,4 @@
-/* Lar Finance V3 — Liquid Glass system */
+/* Lar Finance V3: Liquid Glass system */
 :root {
   --lf-glass: rgba(255,255,255,.62);
   --lf-glass-strong: rgba(255,255,255,.78);
@@ -110,36 +110,62 @@ html.dark {
   border-color: rgba(255,255,255,.08);
 }
 
-.liquid-app input,
-.liquid-app select,
-.liquid-app textarea {
-  background-color: rgba(248,250,252,.72) !important;
-  border-color: rgba(148,163,184,.22) !important;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.62);
+.liquid-app a[href],
+.liquid-app button:not(:disabled),
+.liquid-app summary,
+.liquid-app select:not(:disabled),
+.liquid-app label[for],
+.liquid-app input[type="checkbox"]:not(:disabled),
+.liquid-app input[type="radio"]:not(:disabled),
+.liquid-app [role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+.liquid-app button:disabled,
+.liquid-app select:disabled,
+.liquid-app input:disabled,
+.liquid-app textarea:disabled {
+  cursor: not-allowed;
+}
+
+.liquid-app button:focus-visible,
+.liquid-app a:focus-visible,
+.liquid-app select:focus-visible {
+  outline: 2px solid #6366f1 !important;
+  outline-offset: 2px;
+}
+
+.liquid-app input:not(.lf-amount-input):not(.border-0),
+.liquid-app select:not(.border-0),
+.liquid-app textarea:not(.border-0) {
+  background-color: rgba(255,255,255,.92) !important;
+  border: 1px solid rgba(100,116,139,.40) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.80);
   transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease;
 }
 
-.liquid-app input:focus,
-.liquid-app select:focus,
-.liquid-app textarea:focus {
-  background-color: rgba(255,255,255,.88) !important;
-  border-color: rgba(99,102,241,.28) !important;
-  box-shadow: 0 0 0 4px rgba(99,102,241,.08), inset 0 1px 0 rgba(255,255,255,.72);
+.liquid-app input:not(.lf-amount-input):not(.border-0):focus,
+.liquid-app select:not(.border-0):focus,
+.liquid-app textarea:not(.border-0):focus {
+  background-color: #ffffff !important;
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 3px rgba(99,102,241,.18), inset 0 1px 0 rgba(255,255,255,.90);
 }
 
-.dark .liquid-app input,
-.dark .liquid-app select,
-.dark .liquid-app textarea {
-  background-color: rgba(30,41,59,.64) !important;
-  border-color: rgba(255,255,255,.08) !important;
+.dark .liquid-app input:not(.lf-amount-input):not(.border-0),
+.dark .liquid-app select:not(.border-0),
+.dark .liquid-app textarea:not(.border-0) {
+  background-color: rgba(30,41,59,.68) !important;
+  border: 1px solid rgba(255,255,255,.14) !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
 }
 
-.dark .liquid-app input:focus,
-.dark .liquid-app select:focus,
-.dark .liquid-app textarea:focus {
-  background-color: rgba(30,41,59,.82) !important;
-  border-color: rgba(129,140,248,.26) !important;
+.dark .liquid-app input:not(.lf-amount-input):not(.border-0):focus,
+.dark .liquid-app select:not(.border-0):focus,
+.dark .liquid-app textarea:not(.border-0):focus {
+  background-color: rgba(30,41,59,.88) !important;
+  border-color: #818cf8 !important;
+  box-shadow: 0 0 0 3px rgba(129,140,248,.22), inset 0 1px 0 rgba(255,255,255,.06);
 }
 
 .liquid-app main .bg-emerald-50 { background-color: rgba(236,253,245,.70) !important; }
@@ -211,10 +237,15 @@ html.dark {
   border: 1px solid rgba(255,255,255,.10);
 }
 
-/* Recharts can briefly measure a flex/grid child before layout settles on mobile. */
-.liquid-app .recharts-responsive-container {
-  min-width: 0 !important;
-  min-height: 240px;
+@media (prefers-reduced-motion: reduce) {
+  .liquid-app *,
+  .liquid-app *::before,
+  .liquid-app *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media (max-width: 767px) {
@@ -227,7 +258,7 @@ html.dark {
 }
 
 
-/* Mobile polish pass — safe areas, iOS form zoom, overflow and bottom sheets. */
+/* Mobile polish pass: safe areas, iOS form zoom, overflow and bottom sheets. */
 .liquid-app {
   min-height: 100dvh;
   overflow-x: clip;

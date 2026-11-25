@@ -12,6 +12,23 @@ export const currentMonthRange = (date = new Date()) => ({
   end: format(endOfMonth(date), 'yyyy-MM-dd'),
 });
 
+// PostgREST truncates unpaged selects at 1,000 rows; iterate ranges until exhausted.
+export async function fetchAllUserRows(buildQuery, pageSize = 1000) {
+  const allRows = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+    if (error) return { data: allRows, error };
+    const batch = data || [];
+    allRows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return { data: allRows, error: null };
+}
+
 export async function loadAccessibleCategories(supabase, userId, type) {
   const ownQuery = supabase.from('categories').select('*').eq('user_id', userId);
   const systemQuery = supabase.from('categories').select('*').is('user_id', null);
@@ -42,6 +59,21 @@ export async function loadAccessibleCategories(supabase, userId, type) {
 
 const adjustmentSortValue = (item) =>
   `${item.adjustment_date || ''}|${item.created_at || ''}`;
+
+const isAfterReconciliation = (itemDate, itemCreatedAt, anchorDate, anchorCreatedAt) => {
+  if (!anchorDate) return true;
+  if (!itemDate) return false;
+  if (itemDate > anchorDate) return true;
+  if (itemDate < anchorDate) return false;
+  if (itemCreatedAt && anchorCreatedAt) {
+    const itemTs = Date.parse(itemCreatedAt);
+    const anchorTs = Date.parse(anchorCreatedAt);
+    if (Number.isFinite(itemTs) && Number.isFinite(anchorTs)) {
+      return itemTs > anchorTs;
+    }
+  }
+  return false;
+};
 
 export function calculateWalletBalances(
   wallets = [],
@@ -91,9 +123,16 @@ export function calculateWalletBalances(
 
     if (latestReconciliation && Number.isFinite(Number(latestReconciliation.actual_balance))) {
       const anchorDate = latestReconciliation.adjustment_date;
-      const txAfterAnchor = walletTx.filter((tx) => !anchorDate || tx.transaction_date > anchorDate);
-      const transferInAfterAnchor = incoming.filter((item) => !anchorDate || item.transfer_date > anchorDate);
-      const transferOutAfterAnchor = outgoing.filter((item) => !anchorDate || item.transfer_date > anchorDate);
+      const anchorCreatedAt = latestReconciliation.created_at;
+      const txAfterAnchor = walletTx.filter((tx) =>
+        isAfterReconciliation(tx.transaction_date, tx.created_at, anchorDate, anchorCreatedAt)
+      );
+      const transferInAfterAnchor = incoming.filter((item) =>
+        isAfterReconciliation(item.transfer_date, item.created_at, anchorDate, anchorCreatedAt)
+      );
+      const transferOutAfterAnchor = outgoing.filter((item) =>
+        isAfterReconciliation(item.transfer_date, item.created_at, anchorDate, anchorCreatedAt)
+      );
 
       currentBalance =
         Number(latestReconciliation.actual_balance || 0)

@@ -16,6 +16,7 @@ import {
   Search,
   Sun,
   Trash2,
+  Upload,
   WalletCards,
   X,
 } from 'lucide-react';
@@ -25,8 +26,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
-import { exportFinanceBackup } from '../lib/excelBackupV38';
+import { fetchAllUserRows, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 
 const getGroupMeta = (dateString, timeframe) => {
   const d = parseISO(dateString);
@@ -138,11 +138,13 @@ export default function RekapanV37() {
     setLoading(true);
 
     const [txRes, catRes, walletRes] = await Promise.all([
-      supabase.from('transactions')
-        .select('id, amount, transaction_date, description, category_id, wallet_id, payment_method, created_at, tags, categories(name, type), wallets(name)')
-        .eq('user_id', user.id)
-        .order('transaction_date', { ascending: false })
-        .order('created_at', { ascending: false }),
+      fetchAllUserRows(() =>
+        supabase.from('transactions')
+          .select('id, amount, transaction_date, description, category_id, wallet_id, payment_method, created_at, tags, categories(name, type), wallets(name)')
+          .eq('user_id', user.id)
+          .order('transaction_date', { ascending: false })
+          .order('created_at', { ascending: false })
+      ),
       loadAccessibleCategories(supabase, user.id),
       supabase.from('wallets').select('*').eq('user_id', user.id).order('name'),
     ]);
@@ -393,10 +395,35 @@ export default function RekapanV37() {
     if (!user) return;
     setSaving(true);
     try {
+      const { exportFinanceBackup } = await import('../lib/excelBackupV38');
       const result = await exportFinanceBackup({ supabase, user });
       toast.success(`Backup selesai · ${result.transactionCount} transaksi · ${result.monthCount} bulan`);
     } catch (error) {
       toast.error(error?.message || 'Backup Excel gagal dibuat');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleImportExcel = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !user) return;
+
+    setSaving(true);
+    try {
+      const { importFinanceBackup } = await import('../lib/excelBackupV38');
+      const result = await importFinanceBackup({ supabase, user, file });
+      if (result.importedCount === 0 && result.skippedCount > 0) {
+        toast.success(`Semua ${result.skippedCount} baris sudah ada (tidak ada duplikasi)`);
+      } else {
+        toast.success(
+          `Import berhasil · +${result.importedCount} transaksi baru${result.skippedCount ? ` (${result.skippedCount} duplikat dilewati)` : ''}`
+        );
+      }
+      await load();
+    } catch (error) {
+      toast.error(error?.message || 'Gagal mengimpor file Excel/CSV');
     } finally {
       setSaving(false);
     }
@@ -407,14 +434,14 @@ export default function RekapanV37() {
       <div className="max-w-7xl mx-auto px-4 md:px-8">
         <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5 mb-7 md:mb-9">
           <div>
-            <p className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-400">Reports · Lifetime</p>
+            <p className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-500 dark:text-slate-400">Reports · Lifetime</p>
             <h1 className="text-[2rem] md:text-[2.7rem] leading-tight font-semibold tracking-[-0.04em] mt-1">Laporan semua waktu</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-2xl">
               Histori finansial kumulatif kamu. Gunakan filter periode dan jenis transaksi untuk meninjau arus kas secara bulanan, mingguan, atau harian.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start lg:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
             <button
               onClick={toggleTheme}
               className="liquid-nav w-11 h-11 rounded-2xl md:hidden flex items-center justify-center text-slate-600 dark:text-slate-300"
@@ -423,8 +450,19 @@ export default function RekapanV37() {
             >
               {isDark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
+            <label className={`liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium cursor-pointer ${saving ? 'opacity-50 pointer-events-none' : ''}`}>
+              <Upload size={15} />
+              <span>Import Excel</span>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleImportExcel}
+                disabled={saving}
+                className="hidden"
+              />
+            </label>
             <button disabled={saving} onClick={exportExcel} className="liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium disabled:opacity-50">
-              <Download size={15} /> {saving ? 'Membuat backup…' : 'Backup Excel'}
+              <Download size={15} /> {saving ? 'Memproses…' : 'Backup Excel'}
             </button>
           </div>
         </header>
@@ -658,7 +696,7 @@ export default function RekapanV37() {
               Arus kas {timeframe === 'day' ? 'per hari' : timeframe === 'week' ? 'per minggu' : 'per bulan'}
             </h2>
             <p className="text-xs text-slate-400 mt-1 mb-6">
-              Visualisasi ritme arus kas {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}—total utama tetap kumulatif.
+              Visualisasi ritme arus kas {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}, dengan total utama tetap kumulatif.
             </p>
 
             <div className="space-y-5">

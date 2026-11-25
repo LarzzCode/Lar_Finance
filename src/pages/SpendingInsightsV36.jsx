@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowDownRight, ArrowLeft, ArrowUpRight, BadgeCheck, BarChart3, SearchCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { rupiah } from '../lib/financeDataV35';
+import { fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 import { anomalyQueryStart, buildSpendingAnomalies, formatInsightDate } from '../lib/anomalyDetectionV36';
 
 const severityMeta = {
@@ -24,12 +24,12 @@ export default function SpendingInsightsV36() {
       setLoading(true);
       setError('');
       const start = anomalyQueryStart(new Date(), 6);
-      const { data, error: queryError } = await supabase
+      const { data, error: queryError } = await fetchAllUserRows(() => supabase
         .from('transactions')
         .select('id, amount, category_id, transaction_date, description, categories(name, type)')
         .eq('user_id', user.id)
         .gte('transaction_date', start)
-        .order('transaction_date');
+        .order('transaction_date'));
       if (queryError) setError(queryError.message || 'Gagal membaca histori transaksi');
       setTransactions(data || []);
       setLoading(false);
@@ -65,7 +65,7 @@ export default function SpendingInsightsV36() {
           </div>
           <div className="liquid-nav rounded-[2rem] p-5 md:p-6">
             <p className="text-[10px] uppercase tracking-wide text-slate-400">Perubahan total</p>
-            <div className={`mt-2 flex items-center gap-2 ${totalDirectionUp ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-300'}`}>{totalDirectionUp ? <ArrowUpRight size={20} /> : <ArrowDownRight size={20} />}<p className="text-2xl font-semibold">{analysis.totalPercentChange == null ? '—' : `${Math.abs(Math.round(analysis.totalPercentChange))}%`}</p></div>
+            <div className={`mt-2 flex items-center gap-2 ${totalDirectionUp ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-300'}`}>{totalDirectionUp ? <ArrowUpRight size={20} /> : <ArrowDownRight size={20} />}<p className="text-2xl font-semibold">{analysis.totalPercentChange == null ? '0%' : `${Math.abs(Math.round(analysis.totalPercentChange))}%`}</p></div>
             <p className="text-[11px] text-slate-400 mt-2">{analysis.totalPercentChange == null ? 'Belum ada baseline' : totalDirectionUp ? 'di atas pola biasanya' : 'di bawah pola biasanya'}</p>
           </div>
         </section>

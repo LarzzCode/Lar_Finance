@@ -3,6 +3,17 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@supabase/')) return 'vendor-supabase'
+          if (id.includes('node_modules/framer-motion/')) return 'vendor-motion'
+          if (id.includes('node_modules/xlsx/')) return 'vendor-xlsx'
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

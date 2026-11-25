@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarClock, CheckCircle2, CircleDollarSign, Pause, Pencil, Play, Plus, Trash2, WalletCards, X } from 'lucide-react';
+import { CalendarClock, CheckCircle2, CircleDollarSign, Pause, Pencil, Play, Plus, Repeat2, Trash2, WalletCards, X } from 'lucide-react';
 import { endOfMonth, format, startOfMonth } from 'date-fns';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
@@ -159,6 +160,15 @@ export default function RecurringV32() {
   return (
     <main className="min-h-screen pb-32 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
       <div className="max-w-6xl mx-auto px-4 md:px-8">
+        <div className="mb-5 inline-flex liquid-nav-pill rounded-2xl p-1 gap-1">
+          <Link to="/subscription" className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white inline-flex items-center gap-1.5 transition">
+            <CalendarClock size={14} /> Tagihan & Jatuh Tempo
+          </Link>
+          <span className="px-3.5 py-2 rounded-xl text-xs font-semibold liquid-primary text-white inline-flex items-center gap-1.5">
+            <Repeat2 size={14} /> Template Pemasukan/Pengeluaran Rutin
+          </span>
+        </div>
+
         <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-5 mb-8">
           <div>
             <p className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-400">Planning / Recurring</p>

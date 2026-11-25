@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
-import { calculateWalletBalances, loadAccessibleCategories } from './financeDataV35';
+import { calculateWalletBalances, fetchAllUserRows, loadAccessibleCategories } from './financeDataV35';
 
 const monthKey = (dateString) => dateString ? String(dateString).slice(0, 7) : 'Tanpa tanggal';
 const monthLabel = (key) => {
@@ -56,29 +56,37 @@ export async function exportFinanceBackup({ supabase, user }) {
   if (!user?.id) throw new Error('User belum login');
 
   const [txRes, walletRes, transferRes, adjustmentRes, trashRes, categoryRes] = await Promise.all([
-    supabase.from('transactions')
-      .select('id, amount, transaction_date, description, category_id, wallet_id, payment_method, created_at, tags, split_group_id, categories(name, type), wallets(name)')
-      .eq('user_id', user.id)
-      .order('transaction_date', { ascending: true })
-      .order('created_at', { ascending: true }),
+    fetchAllUserRows(() =>
+      supabase.from('transactions')
+        .select('id, amount, transaction_date, description, category_id, wallet_id, payment_method, created_at, tags, split_group_id, categories(name, type), wallets(name)')
+        .eq('user_id', user.id)
+        .order('transaction_date', { ascending: true })
+        .order('created_at', { ascending: true })
+    ),
     supabase.from('wallets')
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: true }),
-    supabase.from('transfers')
-      .select('id, from_wallet_id, to_wallet_id, amount, transfer_date, note, created_at')
-      .eq('user_id', user.id)
-      .order('transfer_date', { ascending: true })
-      .order('created_at', { ascending: true }),
-    supabase.from('wallet_adjustments')
-      .select('id, wallet_id, amount, adjustment_date, expected_balance, actual_balance, reason, created_at')
-      .eq('user_id', user.id)
-      .order('adjustment_date', { ascending: true })
-      .order('created_at', { ascending: true }),
-    supabase.from('transaction_trash')
-      .select('id, original_transaction_id, category_id, amount, transaction_date, description, payment_method, original_created_at, wallet_id, split_group_id, tags, trashed_at, expires_at, categories(name, type), wallets(name)')
-      .eq('user_id', user.id)
-      .order('trashed_at', { ascending: true }),
+    fetchAllUserRows(() =>
+      supabase.from('transfers')
+        .select('id, from_wallet_id, to_wallet_id, amount, transfer_date, note, created_at')
+        .eq('user_id', user.id)
+        .order('transfer_date', { ascending: true })
+        .order('created_at', { ascending: true })
+    ),
+    fetchAllUserRows(() =>
+      supabase.from('wallet_adjustments')
+        .select('id, wallet_id, amount, adjustment_date, expected_balance, actual_balance, reason, created_at')
+        .eq('user_id', user.id)
+        .order('adjustment_date', { ascending: true })
+        .order('created_at', { ascending: true })
+    ),
+    fetchAllUserRows(() =>
+      supabase.from('transaction_trash')
+        .select('id, original_transaction_id, category_id, amount, transaction_date, description, payment_method, original_created_at, wallet_id, split_group_id, tags, trashed_at, expires_at, categories(name, type), wallets(name)')
+        .eq('user_id', user.id)
+        .order('trashed_at', { ascending: true })
+    ),
     loadAccessibleCategories(supabase, user.id),
   ]);
 
@@ -142,7 +150,7 @@ export async function exportFinanceBackup({ supabase, user }) {
     ['Jumlah rekonsiliasi', adjustments.length],
     ['Item di Trash', trash.length],
     [],
-    ['Catatan', 'File ini adalah arsip baca/audit. Jangan mengubah sheet raw jika ingin menjaga bukti histori tetap utuh.'],
+    ['Catatan', 'File ini adalah arsip baca/audit dan dapat di-import kembali ke Lar Finance melalui menu Laporan.'],
   ];
   const summarySheet = XLSX.utils.aoa_to_sheet([
     ['LAR FINANCE · BACKUP KEUANGAN'],
@@ -325,5 +333,208 @@ export async function exportFinanceBackup({ supabase, user }) {
     filename,
     transactionCount: transactions.length,
     monthCount: monthlyRows.length,
+  };
+}
+
+const normalizeHeader = (h) => String(h || '').trim().toLowerCase();
+
+const normalizeDateValue = (raw) => {
+  if (!raw) return null;
+  if (typeof raw === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed) {
+      const mm = String(parsed.m).padStart(2, '0');
+      const dd = String(parsed.d).padStart(2, '0');
+      return `${parsed.y}-${mm}-${dd}`;
+    }
+  }
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return null;
+};
+
+export async function importFinanceBackup({ supabase, user, file }) {
+  if (!user?.id) throw new Error('User belum login');
+  if (!file) throw new Error('Pilih file Excel (.xlsx / .csv) terlebih dahulu');
+
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+
+  const sheetName = workbook.SheetNames.includes('Transaksi')
+    ? 'Transaksi'
+    : workbook.SheetNames[0];
+  if (!sheetName) throw new Error('Sheet transaksi tidak ditemukan di dalam file');
+
+  const sheet = workbook.Sheets[sheetName];
+  const rawMatrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  if (!rawMatrix.length) throw new Error('File kosong');
+
+  // Locate header row (row 4 in Lar Finance backup, or row 1 in generic CSV/XLSX)
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(rawMatrix.length, 10); i += 1) {
+    const cols = rawMatrix[i].map(normalizeHeader);
+    if (cols.includes('tanggal') || cols.includes('date')) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const headers = rawMatrix[headerRowIdx].map(normalizeHeader);
+  const idxDate = headers.findIndex((h) => h === 'tanggal' || h === 'date' || h === 'transaction_date');
+  const idxAmount = headers.findIndex((h) => h === 'nominal' || h === 'amount' || h === 'jumlah');
+  const idxType = headers.findIndex((h) => h === 'jenis' || h === 'type' || h === 'tipe');
+  const idxCategory = headers.findIndex((h) => h === 'kategori' || h === 'category');
+  const idxWallet = headers.findIndex((h) => h === 'dompet' || h === 'wallet');
+  const idxDesc = headers.findIndex((h) => h === 'deskripsi' || h === 'description' || h === 'catatan');
+  const idxTags = headers.findIndex((h) => h === 'tags' || h === 'tag');
+
+  if (idxDate === -1 || idxAmount === -1) {
+    throw new Error('Kolom wajib "Tanggal" dan "Nominal" tidak ditemukan di file ini');
+  }
+
+  const [walletRes, catRes, existingTxRes] = await Promise.all([
+    supabase.from('wallets').select('*').eq('user_id', user.id),
+    loadAccessibleCategories(supabase, user.id),
+    fetchAllUserRows(() =>
+      supabase
+        .from('transactions')
+        .select('amount, transaction_date, description, category_id, wallet_id, categories(type), wallets(name)')
+        .eq('user_id', user.id)
+    ),
+  ]);
+
+  if (walletRes.error) throw walletRes.error;
+  if (catRes.error) throw catRes.error;
+  if (existingTxRes.error) throw existingTxRes.error;
+
+  const wallets = [...(walletRes.data || [])];
+  const categories = [...(catRes.data || [])];
+  const existingTx = existingTxRes.data || [];
+
+  const txSignature = ({ date, amount, type, desc, walletName }) =>
+    [
+      date,
+      Math.round(Number(amount || 0)),
+      type,
+      String(desc || '').trim().toLowerCase(),
+      String(walletName || '').trim().toLowerCase(),
+    ].join('|');
+
+  const existingSignatures = new Set(
+    existingTx.map((tx) =>
+      txSignature({
+        date: tx.transaction_date,
+        amount: tx.amount,
+        type: tx.categories?.type === 'income' ? 'income' : 'expense',
+        desc: tx.description,
+        walletName: tx.wallets?.name || 'Tunai',
+      })
+    )
+  );
+
+  let createdWallets = 0;
+  let createdCategories = 0;
+
+  const ensureWallet = async (rawName) => {
+    const cleanName = String(rawName || '').trim() || 'Tunai';
+    const found = wallets.find((w) => w.name.trim().toLowerCase() === cleanName.toLowerCase());
+    if (found) return found;
+    const { data, error } = await supabase
+      .from('wallets')
+      .insert([{ user_id: user.id, name: cleanName.slice(0, 40), saldo_awal: 0 }])
+      .select('*')
+      .single();
+    if (error) throw error;
+    wallets.push(data);
+    createdWallets += 1;
+    return data;
+  };
+
+  const ensureCategory = async (rawName, type) => {
+    const cleanName = String(rawName || '').trim() || (type === 'income' ? 'Pemasukan Lainnya' : 'Lainnya');
+    const found = categories.find(
+      (c) => c.type === type && (c.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (found) return found;
+    const fallback = categories.find((c) => c.type === type && (c.name || '').toLowerCase().includes('lain'));
+    if (!rawName && fallback) return fallback;
+
+    const { data, error } = await supabase
+      .from('categories')
+      .insert([{ user_id: user.id, name: cleanName.slice(0, 50), type, icon: 'LayoutGrid' }])
+      .select('*')
+      .single();
+    if (error) throw error;
+    categories.push(data);
+    createdCategories += 1;
+    return data;
+  };
+
+  const dataRows = rawMatrix.slice(headerRowIdx + 1);
+  const toInsert = [];
+  let skippedCount = 0;
+
+  for (const row of dataRows) {
+    const parsedDate = normalizeDateValue(row[idxDate]);
+    const rawAmt = typeof row[idxAmount] === 'number'
+      ? row[idxAmount]
+      : Number(String(row[idxAmount] || '').replace(/[^\d.-]/g, ''));
+    const amount = Math.abs(rawAmt || 0);
+
+    if (!parsedDate || !Number.isFinite(amount) || amount <= 0) continue;
+
+    const rawType = idxType >= 0 ? String(row[idxType] || '').trim().toLowerCase() : '';
+    const type = rawType.includes('masuk') || rawType === 'income' ? 'income' : 'expense';
+    const walletName = idxWallet >= 0 ? String(row[idxWallet] || '').trim() || 'Tunai' : 'Tunai';
+    const categoryName = idxCategory >= 0 ? String(row[idxCategory] || '').trim() : '';
+    const desc = idxDesc >= 0 ? String(row[idxDesc] || '').trim() : '';
+    const rawTags = idxTags >= 0 ? String(row[idxTags] || '') : '';
+    const tags = [...new Set(rawTags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean))];
+
+    const sig = txSignature({
+      date: parsedDate,
+      amount,
+      type,
+      desc: desc || categoryName || (type === 'income' ? 'Pemasukan' : 'Pengeluaran'),
+      walletName,
+    });
+
+    if (existingSignatures.has(sig)) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const wallet = await ensureWallet(walletName);
+    const category = await ensureCategory(categoryName, type);
+
+    existingSignatures.add(sig);
+    toInsert.push({
+      user_id: user.id,
+      amount,
+      transaction_date: parsedDate,
+      description: desc || category.name || (type === 'income' ? 'Pemasukan' : 'Pengeluaran'),
+      category_id: category.id,
+      wallet_id: wallet.id,
+      payment_method: wallet.name,
+      tags,
+    });
+  }
+
+  // Insert in chunks of 200 rows
+  for (let i = 0; i < toInsert.length; i += 200) {
+    const chunk = toInsert.slice(i, i + 200);
+    const { error } = await supabase.from('transactions').insert(chunk);
+    if (error) throw error;
+  }
+
+  return {
+    importedCount: toInsert.length,
+    skippedCount,
+    createdWallets,
+    createdCategories,
   };
 }

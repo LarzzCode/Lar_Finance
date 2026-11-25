@@ -21,7 +21,8 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { currentMonthRange, rupiah } from '../lib/financeDataV35';
+import { currentMonthRange, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { buildFinancialForecast } from '../lib/forecastingV33';
 import ForecastSnapshotV33 from '../components/ForecastSnapshotV33';
 
 const percentChange = (current, previous) => {
@@ -34,11 +35,9 @@ export default function HomeV37() {
   const { isDark, toggleTheme } = useTheme();
   const [profile, setProfile] = useState({ full_name: '', avatar_url: '' });
   const [allTx, setAllTx] = useState([]);
-  const [monthTx, setMonthTx] = useState([]);
-  const [weeklyTx, setWeeklyTx] = useState([]);
-  const [recent, setRecent] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [walletCount, setWalletCount] = useState(0);
+  const [forecastData, setForecastData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [hideAmount, setHideAmount] = useState(false);
   const [summaryMode, setSummaryMode] = useState('lifetime'); // 'lifetime' | 'monthly'
@@ -49,52 +48,78 @@ export default function HomeV37() {
 
     const load = async () => {
       setLoading(true);
-      const { start, end } = currentMonthRange();
-      const now = new Date();
-      const previousStart = startOfWeek(subWeeks(now, 1), { weekStartsOn: 1 });
-      const thisEnd = endOfWeek(now, { weekStartsOn: 1 });
 
-      const [profileRes, allRes, monthRes, weeklyRes, recentRes, budgetRes, walletRes] = await Promise.all([
+      const [
+        profileRes,
+        txRes,
+        walletRes,
+        transferRes,
+        adjustmentRes,
+        budgetRes,
+        subRes,
+        recurringRes,
+        sinkingRes,
+        goalRes,
+      ] = await Promise.all([
         supabase.from('profiles').select('full_name, avatar_url').eq('id', user.id).single(),
-        supabase.from('transactions')
-          .select('amount, category_id, transaction_date, categories(name, type)')
-          .eq('user_id', user.id),
-        supabase.from('transactions')
-          .select('amount, category_id, transaction_date, categories(name, type)')
-          .eq('user_id', user.id)
-          .gte('transaction_date', start)
-          .lte('transaction_date', end),
-        supabase.from('transactions')
-          .select('amount, transaction_date, categories(type)')
-          .eq('user_id', user.id)
-          .gte('transaction_date', format(previousStart, 'yyyy-MM-dd'))
-          .lte('transaction_date', format(thisEnd, 'yyyy-MM-dd')),
-        supabase.from('transactions')
-          .select('id, amount, transaction_date, description, categories(name, type), wallets(name)')
-          .eq('user_id', user.id)
-          .order('transaction_date', { ascending: false })
-          .order('created_at', { ascending: false })
-          .limit(5),
-        supabase.from('budgets')
-          .select('id, amount, category_id, categories(name)')
-          .eq('user_id', user.id),
-        supabase.from('wallets')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', user.id),
+        fetchAllUserRows(() =>
+          supabase
+            .from('transactions')
+            .select('id, amount, category_id, wallet_id, transaction_date, description, created_at, tags, categories(name, type), wallets(name)')
+            .eq('user_id', user.id)
+            .order('transaction_date', { ascending: false })
+            .order('created_at', { ascending: false })
+        ),
+        supabase.from('wallets').select('*').eq('user_id', user.id),
+        fetchAllUserRows(() =>
+          supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at').eq('user_id', user.id)
+        ),
+        supabase.from('wallet_adjustments').select('amount, wallet_id, adjustment_date, actual_balance, created_at').eq('user_id', user.id),
+        supabase.from('budgets').select('id, amount, category_id, categories(name)').eq('user_id', user.id),
+        supabase.from('subscriptions').select('id, name, amount, due_date, category_id').eq('user_id', user.id),
+        supabase.from('recurring_transactions').select('id, name, type, amount, day_of_month, category_id, is_active, last_posted_month').eq('user_id', user.id),
+        supabase.from('sinking_fund_contributions').select('amount').eq('user_id', user.id),
+        supabase.from('goals').select('current_amount').eq('user_id', user.id),
       ]);
 
       if (profileRes.data) setProfile(profileRes.data);
-      setAllTx(allRes.data || []);
-      setMonthTx(monthRes.data || []);
-      setWeeklyTx(weeklyRes.data || []);
-      setRecent(recentRes.data || []);
-      setBudgets(budgetRes.data || []);
-      setWalletCount(walletRes.count || 0);
+
+      const transactions = txRes.data || [];
+      const wallets = walletRes.data || [];
+      const userBudgets = budgetRes.data || [];
+
+      setAllTx(transactions);
+      setBudgets(userBudgets);
+      setWalletCount(wallets.length);
+
+      const hasForecastError = [txRes, walletRes, transferRes, adjustmentRes, budgetRes, subRes, recurringRes].some((r) => r.error);
+      if (!hasForecastError) {
+        const sinkingSum = (sinkingRes.data || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+        const goalSum = (goalRes.data || []).reduce((sum, item) => sum + Number(item.current_amount || 0), 0);
+        setForecastData(buildFinancialForecast({
+          transactions,
+          wallets,
+          transfers: transferRes.data || [],
+          adjustments: adjustmentRes.data || [],
+          budgets: userBudgets,
+          subscriptions: subRes.data || [],
+          recurring: recurringRes.data || [],
+          earmarkedAmount: sinkingSum + goalSum,
+        }));
+      }
+
       setLoading(false);
     };
 
     load();
   }, [user]);
+
+  const recent = useMemo(() => allTx.slice(0, 5), [allTx]);
+
+  const monthTx = useMemo(() => {
+    const { start, end } = currentMonthRange();
+    return allTx.filter((tx) => tx.transaction_date >= start && tx.transaction_date <= end);
+  }, [allTx]);
 
   const lifetime = useMemo(() => allTx.reduce((acc, tx) => {
     const amount = Number(tx.amount || 0);
@@ -131,7 +156,7 @@ export default function HomeV37() {
     const prevStart = format(startOfWeek(subWeeks(now, 1), { weekStartsOn: 1 }), 'yyyy-MM-dd');
     const prevEnd = format(endOfWeek(subWeeks(now, 1), { weekStartsOn: 1 }), 'yyyy-MM-dd');
 
-    const sum = (from, to) => weeklyTx
+    const sum = (from, to) => allTx
       .filter((tx) => tx.transaction_date >= from && tx.transaction_date <= to)
       .reduce((acc, tx) => {
         const amount = Number(tx.amount || 0);
@@ -141,7 +166,7 @@ export default function HomeV37() {
       }, { income: 0, expense: 0 });
 
     return { current: sum(thisStart, thisEnd), previous: sum(prevStart, prevEnd) };
-  }, [weeklyTx]);
+  }, [allTx]);
 
   const budgetState = useMemo(() => budgets.map((budget) => {
     const targetTx = isMonthly
@@ -163,7 +188,7 @@ export default function HomeV37() {
     <main className="min-h-screen pb-36 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
       <div className="max-w-7xl mx-auto px-4 md:px-8">
         <header className="mb-6">
-          <p className="text-[10px] uppercase tracking-[0.16em] text-slate-400">
+          <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
             {isMonthly ? `Dashboard · Arus kas ${monthName}` : 'Dashboard · Lifetime cashflow'}
           </p>
           <div className="mt-1 flex items-center justify-between gap-4">
@@ -193,7 +218,6 @@ export default function HomeV37() {
           </p>
         </header>
 
-        {/* Mode Switcher (Semua Waktu vs Per Bulan) & Month Navigator */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="grid grid-cols-2 sm:inline-flex liquid-nav-pill rounded-2xl p-1 gap-1">
             <button
@@ -256,14 +280,13 @@ export default function HomeV37() {
           )}
         </div>
 
-        {/* Hero Financial Summary Section */}
         <section className="relative overflow-hidden rounded-[2.5rem] border border-white/70 dark:border-white/10 bg-white/52 dark:bg-slate-900/48 backdrop-blur-[30px] p-6 md:p-9 mb-5">
           <div className="absolute -right-20 -top-20 w-64 h-64 rounded-full bg-rose-300/20 blur-3xl" />
           <div className="relative grid lg:grid-cols-[1.2fr_.8fr] gap-7 lg:items-end">
             <div>
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-[10px] uppercase tracking-[0.16em] text-slate-400">
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
                     {isMonthly ? `Pengeluaran ${monthName}` : 'Total pengeluaran'}
                   </p>
                   <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -307,13 +330,13 @@ export default function HomeV37() {
           </div>
         </section>
 
-        <ForecastSnapshotV33 />
+        <ForecastSnapshotV33 preloadedForecast={forecastData} loading={loading} />
 
         <section className="grid md:grid-cols-2 gap-5 mb-5">
           <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
             <div className="flex items-center justify-between mb-5">
               <div>
-                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-400">Weekly comparison</p>
+                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Weekly comparison</p>
                 <h2 className="text-xl font-semibold mt-1">Minggu ini vs minggu lalu</h2>
               </div>
               {expenseDelta <= 0
@@ -322,12 +345,12 @@ export default function HomeV37() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
-                <p className="text-[10px] text-slate-400">Minggu ini</p>
-                <p className="text-lg font-semibold mt-1">{rupiah(week.current.expense)}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">Minggu ini</p>
+                <p className="lf-money text-lg font-semibold mt-1">{rupiah(week.current.expense)}</p>
               </div>
               <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
-                <p className="text-[10px] text-slate-400">Minggu lalu</p>
-                <p className="text-lg font-semibold mt-1">{rupiah(week.previous.expense)}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">Minggu lalu</p>
+                <p className="lf-money text-lg font-semibold mt-1">{rupiah(week.previous.expense)}</p>
               </div>
             </div>
             <p className={`text-sm mt-4 ${expenseDelta <= 0 ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
@@ -338,7 +361,7 @@ export default function HomeV37() {
           <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
             <div className="flex items-center justify-between mb-5">
               <div>
-                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-400">
+                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
                   {isMonthly ? `Budget ${monthName}` : 'Budget bulan berjalan'}
                 </p>
                 <h2 className="text-xl font-semibold mt-1">Batas pengeluaran</h2>
@@ -365,7 +388,7 @@ export default function HomeV37() {
             ) : (
               <div className="py-7 text-center">
                 <PiggyBank size={28} className="mx-auto text-slate-300 mb-3" />
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   {isMonthly ? `Belum ada budget di bulan ${monthName} yang melewati 70%.` : 'Belum ada budget bulan ini yang melewati 70%.'}
                 </p>
               </div>
@@ -384,7 +407,7 @@ export default function HomeV37() {
             <Link key={href} to={href} className="liquid-nav rounded-[1.7rem] p-5">
               <Icon size={18} className="text-indigo-500" />
               <p className="text-sm font-semibold mt-4">{title}</p>
-              <p className="text-[11px] text-slate-400 mt-1">{subtitle}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
             </Link>
           ))}
         </section>
@@ -392,7 +415,7 @@ export default function HomeV37() {
         <section className="liquid-nav rounded-[2.2rem] p-5 md:p-7">
           <div className="flex items-center justify-between mb-5">
             <div>
-              <p className="text-[10px] uppercase tracking-[0.15em] text-slate-400">Aktivitas terakhir</p>
+              <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Aktivitas terakhir</p>
               <h2 className="text-xl font-semibold mt-1">Transaksi terbaru</h2>
             </div>
             <Link to="/rekap" className="text-xs font-medium text-indigo-600 dark:text-indigo-300">Lihat semua</Link>
@@ -406,7 +429,7 @@ export default function HomeV37() {
                   <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                         {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}
                       </p>
                     </div>
@@ -418,7 +441,7 @@ export default function HomeV37() {
               })}
             </div>
           ) : (
-            <div className="py-10 text-center text-sm text-slate-400">Belum ada transaksi. Mulai dari Catat.</div>
+            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">Belum ada transaksi. Mulai dari Catat.</div>
           )}
         </section>
       </div>

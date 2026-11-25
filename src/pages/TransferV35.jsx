@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { calculateWalletBalances, rupiah } from '../lib/financeDataV35';
+import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 
 export default function TransferV35() {
   const { user } = useAuth();
@@ -19,8 +19,8 @@ export default function TransferV35() {
     setLoading(true);
     const [walletRes, txRes, transferRes, adjustmentRes] = await Promise.all([
       supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at'),
-      supabase.from('transactions').select('amount, wallet_id, transaction_date, categories(type)').eq('user_id', user.id),
-      supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date').eq('user_id', user.id),
+      fetchAllUserRows(() => supabase.from('transactions').select('amount, wallet_id, transaction_date, created_at, categories(type)').eq('user_id', user.id)),
+      fetchAllUserRows(() => supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at').eq('user_id', user.id)),
       supabase.from('wallet_adjustments').select('amount, wallet_id, adjustment_date, actual_balance, created_at').eq('user_id', user.id),
     ]);
     const error = walletRes.error || txRes.error || transferRes.error || adjustmentRes.error;

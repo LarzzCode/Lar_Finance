@@ -44,10 +44,12 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import {
   calculateWalletBalances,
+  fetchAllUserRows,
   findMatchingRule,
   loadAccessibleCategories,
   rupiah,
 } from '../lib/financeDataV35';
+import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 
 const ICON_MAP = {
   Utensils,
@@ -118,14 +120,18 @@ export default function InputDataV36() {
     const [categoryRes, walletRes, txRes, transferRes, adjustmentRes, ruleRes] = await Promise.all([
       loadAccessibleCategories(supabase, user.id, type),
       supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at'),
-      supabase
-        .from('transactions')
-        .select('amount, wallet_id, category_id, transaction_date, categories(type)')
-        .eq('user_id', user.id),
-      supabase
-        .from('transfers')
-        .select('amount, from_wallet_id, to_wallet_id, transfer_date')
-        .eq('user_id', user.id),
+      fetchAllUserRows(() =>
+        supabase
+          .from('transactions')
+          .select('amount, wallet_id, category_id, transaction_date, created_at, categories(type)')
+          .eq('user_id', user.id)
+      ),
+      fetchAllUserRows(() =>
+        supabase
+          .from('transfers')
+          .select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at')
+          .eq('user_id', user.id)
+      ),
       supabase
         .from('wallet_adjustments')
         .select('amount, wallet_id, adjustment_date, actual_balance, created_at')
@@ -281,7 +287,7 @@ export default function InputDataV36() {
 
     setLoading(true);
 
-    let result;
+    let rowsToInsert = [];
 
     if (splitMode) {
       if (!splitsValid) {
@@ -290,7 +296,7 @@ export default function InputDataV36() {
       }
 
       const splitGroupId = crypto.randomUUID();
-      const payload = splits.map((row) => ({
+      rowsToInsert = splits.map((row) => ({
         user_id: user.id,
         amount: Number(row.amount),
         transaction_date: date,
@@ -301,8 +307,6 @@ export default function InputDataV36() {
         split_group_id: splitGroupId,
         tags: parseTags(tagsText),
       }));
-
-      result = await supabase.from('transactions').insert(payload);
     } else {
       const category = categories.find((item) => String(item.id) === String(selectedCategory));
       if (!category || category.type !== type) {
@@ -310,7 +314,7 @@ export default function InputDataV36() {
         return toast.error('Pilih kategori yang valid');
       }
 
-      result = await supabase.from('transactions').insert([{
+      rowsToInsert = [{
         user_id: user.id,
         amount: numericAmount,
         transaction_date: date,
@@ -319,12 +323,50 @@ export default function InputDataV36() {
         wallet_id: wallet.id,
         payment_method: wallet.name || 'Manual',
         tags: parseTags(tagsText),
-      }]);
+      }];
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
+      setLoading(false);
+      toast.success('Offline · Disimpan ke antrean lokal & akan disinkronkan otomatis');
+      if (keepOpen) {
+        setAmount('');
+        setDescription('');
+        setTagsText('');
+        setSplits([newSplitRow(), newSplitRow()]);
+        setTimeout(() => document.getElementById('transaction-amount')?.focus(), 50);
+      } else {
+        navigate('/');
+      }
+      return;
+    }
+
+    let result;
+    try {
+      result = await supabase.from('transactions').insert(rowsToInsert);
+    } catch (networkErr) {
+      result = { error: networkErr };
     }
 
     setLoading(false);
 
-    if (result.error) return toast.error(result.error.message);
+    if (result?.error) {
+      if (isNetworkFailure(result.error)) {
+        enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
+        toast.success('Koneksi terputus · Disimpan ke antrean lokal & disinkronkan saat online');
+        if (keepOpen) {
+          setAmount('');
+          setDescription('');
+          setTagsText('');
+          setSplits([newSplitRow(), newSplitRow()]);
+        } else {
+          navigate('/');
+        }
+        return;
+      }
+      return toast.error(result.error.message || 'Gagal menyimpan transaksi');
+    }
 
     if (keepOpen) {
       toast.success('Tersimpan · Silakan catat transaksi berikutnya');

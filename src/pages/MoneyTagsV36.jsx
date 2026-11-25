@@ -3,7 +3,7 @@ import { Hash, Save, Search, Tags } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { rupiah } from '../lib/financeDataV35';
+import { fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 
 const parseTags = (value) =>
   [...new Set(
@@ -26,12 +26,12 @@ export default function MoneyTagsV36() {
   const load = async () => {
     if (!user) return;
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await fetchAllUserRows(() => supabase
       .from('transactions')
       .select('id, amount, transaction_date, description, tags, categories(name, type), wallets(name)')
       .eq('user_id', user.id)
       .order('transaction_date', { ascending: false })
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false }));
 
     if (error) toast.error(error.message || 'Gagal memuat tags');
 
@@ -96,7 +96,7 @@ export default function MoneyTagsV36() {
           <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-300 mb-2"><Tags size={16}/><span className="text-[10px] uppercase tracking-[0.16em]">Organization / Money Tags</span></div>
           <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Lihat uang berdasarkan konteks</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-            Kategori menjawab “jenis pengeluaran apa?”, sedangkan tag menjawab “pengeluaran ini untuk project/cerita apa?” — misalnya #kuliah, #motor, atau #liburanBandung.
+            Kategori menjawab “jenis pengeluaran apa?”, sedangkan tag menjawab “pengeluaran ini untuk project/cerita apa?”, misalnya #kuliah, #motor, atau #liburanBandung.
           </p>
         </header>
 

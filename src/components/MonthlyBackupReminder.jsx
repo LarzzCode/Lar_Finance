@@ -4,7 +4,6 @@ import { differenceInCalendarDays, endOfMonth, format, startOfDay } from 'date-f
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { exportFinanceBackup } from '../lib/excelBackupV38';
 
 const storageKey = (userId, month) => `lar-finance-backup-reminder:${userId}:${month}`;
 
@@ -55,6 +54,7 @@ export default function MonthlyBackupReminder() {
   const backupNow = async () => {
     setDownloading(true);
     try {
+      const { exportFinanceBackup } = await import('../lib/excelBackupV38');
       const result = await exportFinanceBackup({ supabase, user });
       rememberState({ completed: true, completedAt: new Date().toISOString(), filename: result.filename });
       setVisible(false);
@@ -95,7 +95,7 @@ export default function MonthlyBackupReminder() {
         </div>
 
         <div className="mt-5 rounded-2xl bg-white/35 dark:bg-white/[.035] border border-white/60 dark:border-white/10 p-4 flex gap-3">
-          <CalendarClock size={17} className="text-slate-400 shrink-0 mt-0.5" />
+          <CalendarClock size={17} className="text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" />
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             File berisi transaksi raw, ringkasan per bulan, kategori, dompet, transfer, rekonsiliasi, dan Trash. Simpan di Drive/komputer sebagai arsip mandiri.
           </p>

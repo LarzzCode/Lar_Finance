@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { findMatchingRule, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
+import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 
 const parseTags = (value) =>
   [...new Set(String(value || '').split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))];
@@ -39,7 +40,7 @@ export default function InboxV36() {
     ]);
 
     const error = itemRes.error || categoryRes.error || walletRes.error || ruleRes.error;
-    if (error) toast.error(error.message || 'Gagal memuat transaction inbox');
+    if (error && !isNetworkFailure(error)) toast.error(error.message || 'Gagal memuat transaction inbox');
 
     const rows = itemRes.data || [];
     const cats = categoryRes.data || [];
@@ -86,8 +87,7 @@ export default function InboxV36() {
       ? previewRule.wallet_id
       : null;
 
-    setSaving(true);
-    const { error } = await supabase.from('transaction_inbox').insert([{
+    const payloadRow = {
       user_id: user.id,
       type: form.type,
       amount,
@@ -96,19 +96,47 @@ export default function InboxV36() {
       wallet_id: suggestedWallet,
       suggested_category_id: suggestedCategory,
       tags: parseTags(form.tags),
-    }]);
+    };
+
+    const resetForm = () => {
+      setForm({
+        type: form.type,
+        amount: '',
+        description: '',
+        transaction_date: format(new Date(), 'yyyy-MM-dd'),
+        tags: '',
+      });
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      enqueueOfflineItem(user.id, { targetTable: 'transaction_inbox', rows: [payloadRow] });
+      toast.success('Offline · Draft disimpan di lokal & akan masuk Inbox saat online');
+      resetForm();
+      return;
+    }
+
+    setSaving(true);
+    let error = null;
+    try {
+      const res = await supabase.from('transaction_inbox').insert([payloadRow]);
+      error = res.error;
+    } catch (networkErr) {
+      error = networkErr;
+    }
     setSaving(false);
 
-    if (error) return toast.error(error.message);
+    if (error) {
+      if (isNetworkFailure(error)) {
+        enqueueOfflineItem(user.id, { targetTable: 'transaction_inbox', rows: [payloadRow] });
+        toast.success('Koneksi terputus · Draft disimpan di lokal & disinkronkan saat online');
+        resetForm();
+        return;
+      }
+      return toast.error(error.message);
+    }
 
     toast.success('Masuk ke Transaction Inbox');
-    setForm({
-      type: form.type,
-      amount: '',
-      description: '',
-      transaction_date: format(new Date(), 'yyyy-MM-dd'),
-      tags: '',
-    });
+    resetForm();
     load();
   };
 
@@ -146,39 +174,39 @@ export default function InboxV36() {
           <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-300 mb-2"><Inbox size={16}/><span className="text-[10px] uppercase tracking-[0.16em]">Organization / Inbox</span></div>
           <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Catat cepat, rapikan belakangan</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-            Inbox cocok saat buru-buru. Draft di sini belum memengaruhi saldo, budget, atau laporan sampai kamu menekan “Masukkan ke cashflow”.
+            Inbox cocok saat buru-buru atau susah sinyal. Draft di sini belum memengaruhi saldo sampai kamu menekan “Masukkan ke cashflow”.
           </p>
         </header>
 
         <section className="grid lg:grid-cols-[.78fr_1.22fr] gap-5 items-start">
           <form onSubmit={capture} className="liquid-nav rounded-[2.2rem] p-5 md:p-6 lg:sticky lg:top-28 space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={()=>setForm({...form,type:'expense'})} className={`h-11 rounded-2xl text-sm font-medium ${form.type==='expense'?'bg-rose-500 text-white':'bg-white/45 dark:bg-white/[.05]'}`}>Pengeluaran</button>
-              <button type="button" onClick={()=>setForm({...form,type:'income'})} className={`h-11 rounded-2xl text-sm font-medium ${form.type==='income'?'bg-emerald-500 text-white':'bg-white/45 dark:bg-white/[.05]'}`}>Pemasukan</button>
+              <button type="button" onClick={() => setForm({ ...form, type: 'expense' })} className={`h-11 rounded-2xl text-sm font-medium ${form.type === 'expense' ? 'bg-rose-500 text-white' : 'bg-white/45 dark:bg-white/[.05]'}`}>Pengeluaran</button>
+              <button type="button" onClick={() => setForm({ ...form, type: 'income' })} className={`h-11 rounded-2xl text-sm font-medium ${form.type === 'income' ? 'bg-emerald-500 text-white' : 'bg-white/45 dark:bg-white/[.05]'}`}>Pemasukan</button>
             </div>
 
-            <input required type="number" min="1" value={form.amount} onChange={(e)=>setForm({...form,amount:e.target.value})} placeholder="Nominal" className="w-full rounded-2xl px-4 py-4 text-xl font-semibold outline-none"/>
-            <input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})} placeholder="Pertamina, makan siang, gaji..." className="w-full rounded-2xl px-4 py-4 outline-none"/>
-            <input type="date" value={form.transaction_date} onChange={(e)=>setForm({...form,transaction_date:e.target.value})} className="w-full rounded-2xl px-4 py-4 outline-none"/>
-            <input value={form.tags} onChange={(e)=>setForm({...form,tags:e.target.value})} placeholder="Tag opsional: motor, kuliah" className="w-full rounded-2xl px-4 py-4 outline-none"/>
+            <input required type="number" min="1" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="Nominal" className="w-full rounded-2xl px-4 py-4 text-xl font-semibold outline-none" />
+            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Pertamina, makan siang, gaji..." className="w-full rounded-2xl px-4 py-4 outline-none" />
+            <input type="date" value={form.transaction_date} onChange={(e) => setForm({ ...form, transaction_date: e.target.value })} className="w-full rounded-2xl px-4 py-4 outline-none" />
+            <input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="Tag opsional: motor, kuliah" className="w-full rounded-2xl px-4 py-4 outline-none" />
 
             {previewRule && (
               <div className="rounded-2xl bg-indigo-500/[.07] p-4 flex gap-3">
-                <Sparkles size={16} className="text-indigo-500 shrink-0"/>
-                <div><p className="text-xs font-medium">Rule cocok</p><p className="text-[10px] text-slate-400 mt-1">{previewRule.name || previewRule.match_value} akan dijadikan saran saat review.</p></div>
+                <Sparkles size={16} className="text-indigo-500 shrink-0" />
+                <div><p className="text-xs font-medium">Rule cocok</p><p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{previewRule.name || previewRule.match_value} akan dijadikan saran saat review.</p></div>
               </div>
             )}
 
-            <button disabled={saving} className="liquid-primary w-full h-12 rounded-2xl text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"><Plus size={16}/>{saving?'Menyimpan…':'Simpan ke Inbox'}</button>
+            <button disabled={saving} className="liquid-primary w-full h-12 rounded-2xl text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"><Plus size={16} />{saving ? 'Menyimpan…' : 'Simpan ke Inbox'}</button>
           </form>
 
           <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-            <div className="flex items-center justify-between gap-4 mb-5"><div><p className="text-[10px] uppercase tracking-[0.15em] text-slate-400">Pending</p><h2 className="text-xl font-semibold mt-1">{items.length} perlu direview</h2></div><Inbox size={19} className="text-indigo-500"/></div>
+            <div className="flex items-center justify-between gap-4 mb-5"><div><p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Pending</p><h2 className="text-xl font-semibold mt-1">{items.length} perlu direview</h2></div><Inbox size={19} className="text-indigo-500" /></div>
 
             {loading ? (
-              <div className="space-y-3">{[1,2,3].map((item)=><div key={item} className="h-36 rounded-2xl bg-white/35 dark:bg-white/[.04] animate-pulse"/>)}</div>
+              <div className="space-y-3">{[1, 2, 3].map((item) => <div key={item} className="h-36 rounded-2xl bg-white/35 dark:bg-white/[.04] animate-pulse" />)}</div>
             ) : !items.length ? (
-              <div className="py-16 text-center"><Inbox size={28} className="mx-auto text-slate-300 mb-3"/><p className="font-medium">Inbox kosong</p><p className="text-sm text-slate-400 mt-1">Semua draft sudah dirapikan.</p></div>
+              <div className="py-16 text-center"><Inbox size={28} className="mx-auto text-slate-300 mb-3" /><p className="font-medium">Inbox kosong</p><p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Semua draft sudah dirapikan.</p></div>
             ) : (
               <div className="space-y-3">
                 {items.map((item) => {
@@ -187,18 +215,18 @@ export default function InboxV36() {
                   return (
                     <article key={item.id} className="rounded-[1.8rem] bg-white/30 dark:bg-white/[.03] border border-white/55 dark:border-white/10 p-4 md:p-5">
                       <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0"><p className="text-sm font-medium truncate">{item.description || (item.type==='income'?'Pemasukan':'Pengeluaran')}</p><p className="text-[10px] text-slate-400 mt-1">{item.transaction_date}{(item.tags||[]).length ? ` · ${item.tags.map((tag)=>'#'+tag).join(' ')}` : ''}</p></div>
-                        <p className={`text-lg font-semibold whitespace-nowrap ${item.type==='income'?'text-emerald-600 dark:text-emerald-300':'text-rose-500'}`}>{item.type==='income'?'+':'-'}{rupiah(item.amount)}</p>
+                        <div className="min-w-0"><p className="text-sm font-medium truncate">{item.description || (item.type === 'income' ? 'Pemasukan' : 'Pengeluaran')}</p><p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{item.transaction_date}{(item.tags || []).length ? ` · ${item.tags.map((tag) => `#${tag}`).join(' ')}` : ''}</p></div>
+                        <p className={`lf-money text-lg font-semibold whitespace-nowrap ${item.type === 'income' ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>{item.type === 'income' ? '+' : '-'}{rupiah(item.amount)}</p>
                       </div>
 
                       <div className="grid sm:grid-cols-2 gap-2 mt-4">
-                        <select value={selected.category_id || ''} onChange={(e)=>setSelections({...selections,[item.id]:{...selected,category_id:e.target.value}})} className="min-w-0 rounded-xl px-3 py-3 text-xs font-medium outline-none"><option value="">Pilih kategori</option>{itemCategories.map((cat)=><option key={cat.id} value={cat.id}>{cat.name}</option>)}</select>
-                        <select value={selected.wallet_id || ''} onChange={(e)=>setSelections({...selections,[item.id]:{...selected,wallet_id:e.target.value}})} className="min-w-0 rounded-xl px-3 py-3 text-xs font-medium outline-none"><option value="">Pilih dompet</option>{wallets.map((wallet)=><option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</select>
+                        <select value={selected.category_id || ''} onChange={(e) => setSelections({ ...selections, [item.id]: { ...selected, category_id: e.target.value } })} className="min-w-0 rounded-xl px-3 py-3 text-xs font-medium outline-none"><option value="">Pilih kategori</option>{itemCategories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}</select>
+                        <select value={selected.wallet_id || ''} onChange={(e) => setSelections({ ...selections, [item.id]: { ...selected, wallet_id: e.target.value } })} className="min-w-0 rounded-xl px-3 py-3 text-xs font-medium outline-none"><option value="">Pilih dompet</option>{wallets.map((wallet) => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</select>
                       </div>
 
                       <div className="grid grid-cols-[1fr_auto] gap-2 mt-3">
-                        <button disabled={postingId===item.id || !selected.category_id || !selected.wallet_id} onClick={()=>post(item)} className="h-11 rounded-xl bg-indigo-500 text-white text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-35"><Send size={14}/>{postingId===item.id?'Memposting…':'Masukkan ke cashflow'}</button>
-                        <button onClick={()=>remove(item)} className="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center"><Trash2 size={14}/></button>
+                        <button disabled={postingId === item.id || !selected.category_id || !selected.wallet_id} onClick={() => post(item)} className="h-11 rounded-xl bg-indigo-500 text-white text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-35"><Send size={14} />{postingId === item.id ? 'Memposting…' : 'Masukkan ke cashflow'}</button>
+                        <button onClick={() => remove(item)} className="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center" aria-label="Hapus draft"><Trash2 size={14} /></button>
                       </div>
                     </article>
                   );
