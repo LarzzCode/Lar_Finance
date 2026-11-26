@@ -202,6 +202,68 @@ describe('parseIndonesianReceiptText', () => {
     assert.equal(parsedQris.matchedWalletId, 'w-bca');
     assert.equal(parsedQris.suggestedCategoryId, '10');
   });
+
+  it('never misclassifies Alfamart/Indomaret into Transport even when English categories put Transport first', () => {
+    const englishCategoriesNoShopping = [
+      { id: 1, name: 'Transport', icon: 'Car', type: 'expense' },
+      { id: 2, name: 'Food and Drink', icon: 'Utensils', type: 'expense' },
+      { id: 3, name: 'Coffe', icon: 'Coffee', type: 'expense' },
+      { id: 4, name: 'Others', icon: 'LayoutGrid', type: 'expense' },
+    ];
+    const englishCategoriesWithShopping = [
+      ...englishCategoriesNoShopping,
+      { id: 5, name: 'Shopping', icon: 'ShoppingCart', type: 'expense' },
+    ];
+
+    const realMiniMarketReceipt = `
+      RAYA JATITUJUH
+      JL. RAYA KADIPATEN-JATIBARANG PANYINGKIRAN
+      23.11.26-09:37/4.6.1/FYIJ-9549/DHEAN/01
+      FF SKM PUTIH 535 G 1 19700 19,700
+      DISKON : (4,800)
+      VOUCHER : (400)
+      NESCAFE CLSC 10X2G 1 14500 14,500
+      KAPAL API SPC 20X6G 1 23900 23,900
+      IDM KTG PLSTK 1U SDB 1 300 300
+      TOTAL BELANJA : 53,200
+      TUNAI : 60,000
+      KEMBALI : 6,800
+      ANDA HEMAT : 5,200
+      PPN : DPP= 44,264 PPN= 5,312
+      HARGA JUAL : 48,288
+      KONTAK@INDOMARET.CO.ID
+      GRATIS ONGKIR 1 JAM SAMPAI
+    `;
+
+    // With Shopping category present, retail minimarket maps to Shopping (id 5), never Transport (id 1).
+    const withShopping = parseIndonesianReceiptText(realMiniMarketReceipt, {
+      wallets: [{ id: 'w-cash', name: 'Tunai' }],
+      categories: englishCategoriesWithShopping,
+    });
+    assert.equal(withShopping.merchant, 'Indomaret');
+    assert.equal(withShopping.date, '2026-11-23');
+    assert.equal(withShopping.amount, 53200);
+    assert.equal(withShopping.matchedWalletId, 'w-cash');
+    assert.equal(withShopping.suggestedCategoryId, '5');
+    assert.equal(withShopping.items.length, 4);
+    assert.equal(withShopping.items.reduce((sum, item) => sum + item.amount, 0), 53200);
+    assert.equal(withShopping.items[0].category_id, '2');
+    assert.equal(withShopping.items[1].category_id, '3');
+
+    // Without Shopping category, milk + coffee basket maps to Food and Drink (id 2), never Transport (id 1).
+    const withoutShopping = parseIndonesianReceiptText(realMiniMarketReceipt, {
+      categories: englishCategoriesNoShopping,
+    });
+    assert.equal(withoutShopping.suggestedCategoryId, '2');
+
+    // Plain Alfamart receipt with non-food household items and no Shopping category falls back to Others (id 4), never Transport (id 1).
+    const alfamartHousehold = parseIndonesianReceiptText(
+      'PT SUMBER ALFARIA TRIJAYA\nALFAMART\nSABUN MANDI 1 18500 18,500\nTOTAL BELANJA : 18,500',
+      { categories: englishCategoriesNoShopping },
+    );
+    assert.equal(alfamartHousehold.merchant, 'Alfamart');
+    assert.equal(alfamartHousehold.suggestedCategoryId, '4');
+  });
 });
 
 describe('buildFinancialWrapped', () => {

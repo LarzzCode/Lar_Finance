@@ -57,6 +57,7 @@ import {
   withReceiptTag,
 } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
+import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
 
@@ -117,6 +118,7 @@ export default function InputDataV36() {
   const [categories, setCategories] = useState([]);
   const [wallets, setWallets] = useState([]);
   const [rules, setRules] = useState([]);
+  const [historyTransactions, setHistoryTransactions] = useState([]);
   const [frequencies, setFrequencies] = useState({});
   const [showAll, setShowAll] = useState(false);
   const [categoryManual, setCategoryManual] = useState(false);
@@ -140,7 +142,7 @@ export default function InputDataV36() {
       fetchAllUserRows(() =>
         supabase
           .from('transactions')
-          .select('amount, wallet_id, category_id, transaction_date, created_at, categories(type)')
+          .select('amount, wallet_id, category_id, description, transaction_date, created_at, categories(type)')
           .eq('user_id', user.id)
       ),
       fetchAllUserRows(() =>
@@ -194,6 +196,7 @@ export default function InputDataV36() {
     setCategories(categoryRes.data || []);
     setWallets(calculated);
     setRules(ruleRes.data || []);
+    setHistoryTransactions(txData);
     setFrequencies(freq);
     if (!preserveCategory) {
       setSelectedCategory('');
@@ -221,21 +224,30 @@ export default function InputDataV36() {
   useEffect(() => {
     if (splitMode || categoryManual || dataLoading) return;
     const rule = findMatchingRule(rules, { type, description });
-    if (!rule) {
-      setMatchedRule(null);
+    if (rule && categories.some((item) => String(item.id) === String(rule.category_id))) {
+      setSelectedCategory(rule.category_id);
+      setMatchedRule(rule);
+      if (rule.wallet_id && wallets.some((wallet) => String(wallet.id) === String(rule.wallet_id))) {
+        setSelectedWallet(rule.wallet_id);
+      }
       return;
     }
 
-    const categoryAvailable = categories.some((item) => String(item.id) === String(rule.category_id));
-    if (!categoryAvailable) return;
+    setMatchedRule(null);
+    if (!description.trim()) return;
 
-    setSelectedCategory(rule.category_id);
-    setMatchedRule(rule);
-
-    if (rule.wallet_id && wallets.some((wallet) => String(wallet.id) === String(rule.wallet_id))) {
-      setSelectedWallet(rule.wallet_id);
+    const smartCatId = suggestSmartCategory({
+      text: description,
+      type,
+      categories,
+      rules,
+      historyTransactions,
+      allowOtherFallback: false,
+    });
+    if (smartCatId) {
+      setSelectedCategory(smartCatId);
     }
-  }, [description, rules, type, splitMode, categoryManual, categories, wallets, dataLoading]);
+  }, [description, rules, type, splitMode, categoryManual, categories, wallets, historyTransactions, dataLoading]);
 
   const sortedCategories = useMemo(
     () => [...categories].sort(
@@ -246,7 +258,16 @@ export default function InputDataV36() {
     [categories, frequencies],
   );
 
-  const visibleCategories = showAll ? sortedCategories : sortedCategories.slice(0, 6);
+  const visibleCategories = useMemo(() => {
+    if (showAll) return sortedCategories;
+    const topSix = sortedCategories.slice(0, 6);
+    if (!selectedCategory || topSix.some((cat) => String(cat.id) === String(selectedCategory))) {
+      return topSix;
+    }
+    const chosen = sortedCategories.find((cat) => String(cat.id) === String(selectedCategory));
+    if (!chosen) return topSix;
+    return topSix.length >= 6 ? [...topSix.slice(0, 5), chosen] : [...topSix, chosen];
+  }, [showAll, sortedCategories, selectedCategory]);
   const selectedWalletData = wallets.find((wallet) => String(wallet.id) === String(selectedWallet));
   const selectedCategoryData = categories.find((category) => String(category.id) === String(selectedCategory));
   const numericAmount = Number(amount || 0);
@@ -284,6 +305,7 @@ export default function InputDataV36() {
           wallets,
           categories: sortedCategories,
           rules,
+          historyTransactions,
           fallbackDate: date,
         },
         (progress) => {
@@ -339,7 +361,7 @@ export default function InputDataV36() {
       setScanningReceipt(false);
       setScanProgress(0);
     }
-  }, [wallets, sortedCategories, rules, date, type, splitMode]);
+  }, [wallets, sortedCategories, rules, historyTransactions, date, type, splitMode]);
 
   useEffect(() => {
     const onPaste = (event) => {

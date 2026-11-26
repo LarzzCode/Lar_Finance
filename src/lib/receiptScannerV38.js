@@ -20,15 +20,25 @@ const MONTH_INDEX = {
 };
 
 const KNOWN_MERCHANTS = [
-  [/indomaret|indomarco\s+prismatama/i, 'Indomaret'],
-  [/alfamart|alfamidi|sumber\s+alfaria/i, 'Alfamart'],
+  [/indomaret|klikindomaret|indomarco\s+prismatama/i, 'Indomaret'],
+  [/alfamart|alfamidi|alfagift|sumber\s+alfaria/i, 'Alfamart'],
+  [/family\s*mart/i, 'FamilyMart'],
+  [/lawson\b/i, 'Lawson'],
+  [/circle\s*k\b/i, 'Circle K'],
   [/super\s*indo/i, 'Super Indo'],
   [/hypermart/i, 'Hypermart'],
+  [/transmart/i, 'Transmart'],
+  [/lottemart|lotte\s+mart/i, 'Lotte Mart'],
+  [/mr\.?\s*d\.?i\.?y/i, 'MR.DIY'],
+  [/miniso/i, 'Miniso'],
   [/pertamina|mypertamina/i, 'Pertamina'],
   [/shell\b/i, 'Shell'],
+  [/bp\s+akra/i, 'BP'],
   [/kopi\s+kenangan/i, 'Kopi Kenangan'],
   [/fore\s+coffee/i, 'Fore Coffee'],
   [/janji\s+jiwa/i, 'Janji Jiwa'],
+  [/tomoro\s*coffee/i, 'Tomoro Coffee'],
+  [/point\s+coffee/i, 'Point Coffee'],
   [/starbucks/i, 'Starbucks'],
   [/mixue/i, 'Mixue'],
   [/solaria/i, 'Solaria'],
@@ -38,15 +48,16 @@ const KNOWN_MERCHANTS = [
   [/mie\s+gacoan/i, 'Mie Gacoan'],
   [/gofood/i, 'GoFood'],
   [/grabfood/i, 'GrabFood'],
+  [/shopeefood/i, 'ShopeeFood'],
   [/gojek|goride|gocar/i, 'Gojek'],
   [/grab\b|grabcar|grabbike/i, 'Grab'],
-  [/shopeefood/i, 'ShopeeFood'],
   [/shopee\b/i, 'Shopee'],
   [/tokopedia/i, 'Tokopedia'],
+  [/lazada/i, 'Lazada'],
   [/tiktok\s*shop/i, 'TikTok Shop'],
   [/pln\b|token\s+listrik/i, 'PLN'],
   [/telkomsel|indihome|by\.u/i, 'Telkomsel / IndiHome'],
-  [/apotek\s+k-?24|kimia\s+farma|guardian|watsons/i, 'Apotek / Kesehatan'],
+  [/apotek\s+k-?24|kimia\s+farma|guardian|watsons|century/i, 'Apotek / Kesehatan'],
 ];
 
 const WALLET_ALIASES = [
@@ -62,34 +73,122 @@ const WALLET_ALIASES = [
   [/\bdana\b/i, ['dana']],
   [/\bshopeepay\b/i, ['shopeepay', 'shopee pay']],
   [/\blinkaja\b/i, ['linkaja']],
-  [/\btunai\b|\bcash\b/i, ['tunai', 'cash', 'dompet']],
+  [/\btunai\b\s*[:-]?\s*[1-9]|\bcash\b\s*[:-]?\s*[1-9]/i, ['tunai', 'cash', 'dompet']],
 ];
 
-const CATEGORY_HINTS = [
-  [/kopi|makan|minum|resto|warung|ayam|nasi|mie|bakso|roti|indomie|susu|teh|snack|cokelat|eskrim|gofood|grabfood|shopeefood/i, ['makan', 'minum', 'kuliner', 'konsumsi', 'jajan', 'food']],
-  [/bensin|pertalite|pertamax|pertamina|shell|parkir|tol\b|gojek|goride|gocar|grab|maxim|kereta|krl|mrt|transjakarta|servis|oli\b/i, ['transport', 'kendaraan', 'bensin', 'perjalanan']],
-  [/sabun|shampo|deterjen|tisu|pasta\s*gigi|minyak\s*goreng|beras|gula|telur|popok|indomaret|alfamart|super\s*indo|belanja/i, ['belanja', 'kebutuhan', 'rumah', 'groceries', 'harian']],
-  [/pln|listrik|air\b|pdam|wifi|internet|indihome|pulsa|paket\s*data|kuota|langganan|netflix|spotify/i, ['tagihan', 'utilitas', 'listrik', 'internet', 'pulsa', 'langganan']],
-  [/obat|vitamin|apotek|klinik|dokter|rs\b|rumah\s*sakit/i, ['kesehatan', 'medis', 'obat']],
-  [/buku|kursus|kuliah|ukt|sekolah|fotokopi|print/i, ['pendidikan', 'kuliah', 'belajar']],
-  [/bioskop|xxi|cgv|game|steam|voucher|netflix|hiburan/i, ['hiburan', 'entertainment', 'hobi']],
+// Bilingual (Indonesian + English + common spelling variants) and icon-aware category matchers.
+const INTENT_CATEGORY_MATCHERS = {
+  shopping: {
+    nameRegex: /\b(shop|shopping|belanja|grocer|groceries|grocery|mart|market|minimarket|supermarket|kebutuhan|rumah\s*tangga|household|harian|daily|retail|barang|perlengkapan)\b/i,
+    icons: ['ShoppingCart'],
+  },
+  coffee: {
+    nameRegex: /\b(kopi|coffe|coffee|cafe|kafe|ngopi)\b/i,
+    icons: ['Coffee'],
+  },
+  food: {
+    nameRegex: /\b(food|foods|drink|drinks|beverage|makan|makanan|minum|minuman|kuliner|konsumsi|jajan|jajanan|meal|meals|dining|resto|restoran|f&b|snack|pangan)\b/i,
+    icons: ['Utensils'],
+  },
+  transport: {
+    nameRegex: /\b(transport|transportation|transportasi|kendaraan|bensin|bbm|fuel|gasoline|perjalanan|ojol|parkir|parking|tol|toll|vehicle|commute|transit)\b/i,
+    icons: ['Car', 'Plane'],
+  },
+  bills: {
+    nameRegex: /\b(bill|bills|tagihan|utilitas|utility|utilities|listrik|electricity|air|water|internet|wifi|pulsa|kuota|data|subscription|langganan)\b/i,
+    icons: ['Wifi', 'Smartphone'],
+  },
+  health: {
+    nameRegex: /\b(health|healthcare|kesehatan|medis|medical|obat|apotek|pharmacy|dokter|doctor|skincare|perawatan)\b/i,
+    icons: ['HeartPulse'],
+  },
+  education: {
+    nameRegex: /\b(edu|education|pendidikan|kuliah|sekolah|belajar|study|campus|kampus|buku|book|books|kursus|course)\b/i,
+    icons: ['GraduationCap'],
+  },
+  entertainment: {
+    nameRegex: /\b(entertain|entertainment|hiburan|game|games|gaming|hobi|hobby|movie|movies|bioskop|cinema|music|musik|rekreasi)\b/i,
+    icons: ['Gamepad2', 'Music'],
+  },
+  salary: {
+    nameRegex: /\b(salary|gaji|upah|payroll|income|pendapatan|bonus|thr|komisi|freelance|bisnis|usaha)\b/i,
+    icons: ['Briefcase', 'Wallet'],
+  },
+  other: {
+    nameRegex: /\b(other|others|lain|lainnya|lain-lain|misc|miscellaneous|umum|general)\b/i,
+    icons: [],
+  },
+};
+
+const TEXT_INTENT_RULES = [
+  {
+    intent: 'coffee',
+    fallbacks: ['food', 'shopping'],
+    regex: /\b(kopi\s+kenangan|fore\s+coffee|janji\s+jiwa|tomoro|point\s+coffee|starbucks|kapal\s*api|nescafe|good\s*day|torabika|luwak|kopi|coffee|coffe|espresso|americano|cappuccino|latte)\b/i,
+  },
+  {
+    intent: 'food',
+    fallbacks: ['shopping'],
+    regex: /\b(gofood|grabfood|shopeefood|solaria|mcdonald|mcd|kfc|hokben|gacoan|mixue|chatime|richeese|burger\s*king|pizza|sushi|ramen|warteg|padang|warung|resto|restoran|rumah\s*makan|makan|minum|ayam|nasi|mie|indomie|sedaap|bakso|soto|sate|roti|sari\s*roti|susu|skm|frisian|indomilk|ultra\s*milk|bear\s*brand|aqua|le\s*minerale|teh|pucuk|pocari|cimory|yakult|chitato|oreo|biskuit|wafer|cokelat|silverqueen|minyak\s*goreng|bimoli|beras|gula|telur|kecap|sambal|kuliner|jajan|snack)\b/i,
+  },
+  {
+    intent: 'shopping',
+    fallbacks: [],
+    regex: /\b(indomaret|klikindomaret|indomarco|alfamart|alfamidi|alfagift|sumber\s+alfaria|family\s*mart|lawson|circle\s*k|super\s*indo|superindo|hypermart|transmart|lottemart|mr\.?\s*d\.?i\.?y|miniso|ikea|ace\s*hardware|shopee|tokopedia|lazada|tiktok\s*shop|blibli|sabun|shampo|deterjen|rinso|so\s*klin|downy|sunlight|pepsodent|lifebuoy|biore|tisu|paseo|popok|sweety|mamy\s*poko|plstk|plastik|kantong|baterai|baygon|belanja|minimarket|supermarket|groceries)\b/i,
+  },
+  {
+    intent: 'transport',
+    fallbacks: [],
+    regex: /\b(pertamina|mypertamina|pertalite|pertamax|dexlite|solar|shell|bp\s+akra|vivo\s*energy|spbu|bensin|bbm|parkir|parking|secure\s*parking|centre\s*park|jasamarga|e-?toll|tol\b|goride|gocar|gojek|grabcar|grabbike|grab\b|maxim|bluebird|taksi|taxi|kereta|kai\b|krl|commuter|mrt|lrt|transjakarta|busway|bengkel|servis\s*motor|ganti\s*oli)\b/i,
+  },
+  {
+    intent: 'bills',
+    fallbacks: [],
+    regex: /\b(pln|token\s*listrik|tagihan\s*listrik|pdam|indihome|biznet|first\s*media|myrepublic|telkomsel|indosat|im3|xl\b|by\.u|smartfren|pulsa|paket\s*data|kuota|wifi|bpjs|samsat|netflix|spotify|icloud|youtube\s*premium)\b/i,
+  },
+  {
+    intent: 'health',
+    fallbacks: ['shopping'],
+    regex: /\b(apotek|kimia\s*farma|k-?24|guardian|watsons|century|halodoc|klinik|rumah\s*sakit|puskesmas|dokter|obat|vitamin|paracetamol|tolak\s*angin|medis)\b/i,
+  },
+  {
+    intent: 'education',
+    fallbacks: [],
+    regex: /\b(gramedia|periplus|fotokopi|percetakan|atk\b|buku|kuliah|ukt\b|spp\b|kampus|universitas|sekolah|kursus|udemy|coursera)\b/i,
+  },
+  {
+    intent: 'entertainment',
+    fallbacks: [],
+    regex: /\b(xxi\b|cinema\s*21|cgv\b|cinepolis|tix\s*id|bioskop|steam\b|playstation|valorant|codashop|unipin|timezone|karaoke|konser)\b/i,
+  },
+  {
+    intent: 'salary',
+    fallbacks: [],
+    regex: /\b(gaji|salary|payroll|thr\b|bonus|komisi|honor|dividen)\b/i,
+  },
 ];
 
-const NON_ITEM_LINE = /(subtotal|sub\s*total|total|harga\s*jual|tunai|cash|kembali|change|kembalian|diskon|potongan|hemat|hemat\s*anda|voucher|debit|kredit|qris|gopay|shopeepay|ovo|dana|bca|mandiri|bri|bni|npwp|tanggal|kasir|no\.\s*ref|ref\s*id|rrn|stan|terminal|terima\s*kasih|layanan\s*konsumen|call\s*center|sms|whatsapp|jl\.|jalan\s|kec\.|kota\s|jakarta|bandung|surabaya|saldo)/i;
+const RETAIL_CONVENIENCE_MERCHANTS = /\b(indomaret|alfamart|alfamidi|family\s*mart|lawson|circle\s*k|super\s*indo|hypermart|transmart|lottemart)\b/i;
+
+const STOP_ITEMS_SECTION = /\b(total\s*belanja|total\s*bayar|grand\s*total|total\s*pembayaran|total\s*tagihan|jumlah\s*bayar)\b/i;
+
+const NON_ITEM_LINE = /(subtotal|sub\s*total|total|harga\s*jual|dpp\s*=|tunai|cash|kembali|change|kembalian|anda\s*hemat|hemat\b|debit|kredit|qris|gopay|shopeepay|ovo|dana|bca|mandiri|bri|bni|npwp|tanggal|kasir|no\.\s*ref|ref\s*id|rrn|stan|terminal|terima\s*kasih|layanan\s*konsumen|call\s*center|sms|whatsapp|kontak@|klikindomaret|gratis\s*ongkir|jl\.|jalan\s|kec\.|kab\.|kota\s|saldo)/i;
+
+const DISCOUNT_LINE = /^\s*(?:diskon|potongan|voucher|promo)\b.*?(\(\s*[\d.,]+\s*\)|-\s*[\d.,]+|[\d.,]+)\s*$/i;
 
 const GENERIC_HEADER_LINE = /^(struk|bukti|transaksi|pembayaran|transfer|berhasil|sukses|detail|rincian|qris|status|tanggal|waktu|jam|no\b|id\b|kode|kasir|pelanggan|copy|reprint|selamat\s+datang|terima\s+kasih|pt\.?\s|cv\.?\s)/i;
 
 export function parseIdrNumber(rawToken) {
   if (!rawToken) return 0;
   let cleaned = String(rawToken)
+    .replace(/[()]/g, '')
     .replace(/rp\.?|idr/gi, '')
     .replace(/\s+/g, '')
+    .replace(/^-+/, '')
     .trim();
 
-  // Strip trailing ",00" or ".00" cents on Indonesian receipts.
   cleaned = cleaned.replace(/[.,]00$/, '');
 
-  // Keep only digits if thousand separators (. or ,) match 3-digit groups.
   if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
     const val = Number(cleaned.replace(/[.,]/g, ''));
     return Number.isFinite(val) ? val : 0;
@@ -109,14 +208,12 @@ function extractAmountsInLine(line) {
     const full = match[0];
     const token = match[1];
     const hasCurrencyPrefix = /rp|idr/i.test(full);
-    // Skip 4-digit years like 2024..2030 unless prefixed with Rp/IDR.
     if (!hasCurrencyPrefix && /^20[2-3]\d$/.test(token)) continue;
-    // Skip phone/account/reference-like strings adjacent to long digit sequences.
     const before = line.slice(0, match.index);
     if (!hasCurrencyPrefix && /(?:no|id|ref|rrn|telp|hp|wa|npwp|kode|kartu|rek)[:.\s-]*$/i.test(before)) continue;
 
     const value = parseIdrNumber(full);
-    if (value >= 500 && value <= 500_000_000) {
+    if (value >= 100 && value <= 500_000_000) {
       results.push(value);
     }
   }
@@ -168,30 +265,150 @@ function extractReceiptDate(lines, fallbackDate) {
   return fallbackDate;
 }
 
-function suggestCategoryForText(text, type, categories = [], rules = []) {
-  const rule = findMatchingRule(rules, { type, description: text });
-  if (rule && categories.some((cat) => String(cat.id) === String(rule.category_id))) {
-    return String(rule.category_id);
+function findCategoryByIntent(intentKey, typedCategories) {
+  const matcher = INTENT_CATEGORY_MATCHERS[intentKey];
+  if (!matcher) return null;
+
+  // Name match takes precedence over generic icon match so custom category names win.
+  const byName = typedCategories.find((cat) => matcher.nameRegex.test(String(cat.name || '')));
+  if (byName) return byName;
+
+  if (matcher.icons?.length) {
+    const byIcon = typedCategories.find((cat) => matcher.icons.includes(cat.icon));
+    if (byIcon) return byIcon;
   }
 
-  const typedCategories = categories.filter((cat) => !cat.type || cat.type === type);
-  for (const [pattern, catKeywords] of CATEGORY_HINTS) {
-    if (pattern.test(text)) {
-      const found = typedCategories.find((cat) =>
-        catKeywords.some((kw) => String(cat.name || '').toLowerCase().includes(kw))
-      );
-      if (found) return String(found.id);
+  return null;
+}
+
+function findCategoryFromHistory(text, typedCategories, historyTransactions = []) {
+  const needle = String(text || '').trim().toLowerCase();
+  if (needle.length < 3 || !historyTransactions.length) return null;
+
+  const validIds = new Set(typedCategories.map((cat) => String(cat.id)));
+  const counts = new Map();
+
+  for (const tx of historyTransactions) {
+    const catId = String(tx.category_id || '');
+    if (!validIds.has(catId)) continue;
+    const desc = String(tx.description || '').trim().toLowerCase();
+    if (!desc) continue;
+    if (desc === needle || desc.includes(needle) || (desc.length >= 4 && needle.includes(desc))) {
+      counts.set(catId, (counts.get(catId) || 0) + 1);
     }
   }
 
-  const fallback = typedCategories.find((cat) => /lain/i.test(cat.name || '')) || typedCategories[0];
-  return fallback ? String(fallback.id) : '';
+  let bestId = '';
+  let bestCount = 0;
+  for (const [id, count] of counts.entries()) {
+    if (count > bestCount) {
+      bestId = id;
+      bestCount = count;
+    }
+  }
+
+  return bestId ? typedCategories.find((cat) => String(cat.id) === bestId) || null : null;
+}
+
+export function suggestSmartCategory({
+  text = '',
+  merchant = '',
+  items = [],
+  type = 'expense',
+  categories = [],
+  rules = [],
+  historyTransactions = [],
+  allowOtherFallback = false,
+} = {}) {
+  const typedCategories = categories.filter((cat) => !cat.type || cat.type === type);
+  if (!typedCategories.length) return '';
+
+  const primaryProbe = merchant || text;
+
+  // 1. Explicit user automation rules always win first.
+  const rule =
+    findMatchingRule(rules, { type, description: primaryProbe })
+    || (text !== primaryProbe ? findMatchingRule(rules, { type, description: text }) : null);
+  if (rule && typedCategories.some((cat) => String(cat.id) === String(rule.category_id))) {
+    return String(rule.category_id);
+  }
+
+  // 2. Past user transactions for the same merchant/keyword.
+  const historical = findCategoryFromHistory(primaryProbe, typedCategories, historyTransactions);
+  if (historical) return String(historical.id);
+
+  // 3. Retail/minimarket check: prefer Shopping/Belanja first; if the user has no Shopping category,
+  // inspect purchased items (e.g. milk/coffee at Indomaret -> Food and Drink) before neutral Others.
+  if (RETAIL_CONVENIENCE_MERCHANTS.test(primaryProbe) || RETAIL_CONVENIENCE_MERCHANTS.test(text)) {
+    const shoppingCat = findCategoryByIntent('shopping', typedCategories);
+    if (shoppingCat) return String(shoppingCat.id);
+
+    if (items.length > 0) {
+      const itemCategoryTotals = new Map();
+      let hasFoodItem = false;
+      let hasCoffeeItem = false;
+
+      for (const item of items) {
+        if (TEXT_INTENT_RULES[0].regex.test(item.name || '')) hasCoffeeItem = true;
+        if (TEXT_INTENT_RULES[1].regex.test(item.name || '')) hasFoodItem = true;
+        if (item.category_id) {
+          itemCategoryTotals.set(
+            String(item.category_id),
+            (itemCategoryTotals.get(String(item.category_id)) || 0) + Number(item.amount || 0),
+          );
+        }
+      }
+
+      // Mixed food + coffee grocery basket fits broader Food & Drink better than Coffee-only.
+      if (hasFoodItem && hasCoffeeItem) {
+        const foodCat = findCategoryByIntent('food', typedCategories);
+        if (foodCat) return String(foodCat.id);
+      }
+
+      let dominantCatId = '';
+      let dominantTotal = 0;
+      const otherCat = findCategoryByIntent('other', typedCategories);
+      for (const [catId, sum] of itemCategoryTotals.entries()) {
+        if (otherCat && String(otherCat.id) === catId) continue;
+        if (sum > dominantTotal) {
+          dominantCatId = catId;
+          dominantTotal = sum;
+        }
+      }
+      if (dominantCatId) return dominantCatId;
+    }
+
+    const neutralOther = findCategoryByIntent('other', typedCategories);
+    return neutralOther ? String(neutralOther.id) : '';
+  }
+
+  // 4. General semantic intent matching on merchant first, then full text.
+  for (const probe of [merchant, text].filter(Boolean)) {
+    for (const entry of TEXT_INTENT_RULES) {
+      if (entry.regex.test(probe)) {
+        const direct = findCategoryByIntent(entry.intent, typedCategories);
+        if (direct) return String(direct.id);
+        for (const fb of entry.fallbacks) {
+          const fallbackMatch = findCategoryByIntent(fb, typedCategories);
+          if (fallbackMatch) return String(fallbackMatch.id);
+        }
+      }
+    }
+  }
+
+  // 5. Never fall back to sortedCategories[0] (e.g. Transport); use neutral Others/Lainnya only when requested.
+  if (allowOtherFallback) {
+    const otherCat = findCategoryByIntent('other', typedCategories);
+    return otherCat ? String(otherCat.id) : '';
+  }
+
+  return '';
 }
 
 function extractTotalAmount(lines) {
   const highPriorityLabel = /\b(total\s*bayar|grand\s*total|total\s*pembayaran|total\s*belanja|total\s*tagihan|jumlah\s*bayar|nominal\s*transfer|jumlah\s*transfer|total\s*transaksi)\b/i;
   const mediumPriorityLabel = /\b(total|jumlah|nominal|harga\s*jual)\b/i;
-  const ignoreLabel = /\b(tunai|cash|kembali|kembalian|change|hemat|diskon|potongan|voucher|saldo|admin\s*rp\s*0)\b/i;
+  const ignoreLabel = /\b(tunai|cash|kembali|kembalian|change|hemat|diskon|potongan|voucher|saldo|dpp\s*=|admin\s*rp\s*0)\b/i;
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
@@ -222,7 +439,6 @@ function extractTotalAmount(lines) {
   }
   if (mediumCandidates.length) return Math.max(...mediumCandidates);
 
-  // Fallback for QRIS/transfer screenshots where "Rp 48.500" stands on its own hero line.
   const explicitCurrency = [];
   for (const line of lines) {
     if (ignoreLabel.test(line)) continue;
@@ -260,7 +476,7 @@ function extractMerchant(lines, fullText) {
     const cleaned = line.replace(/[^A-Za-z0-9\s&'.-]/g, '').trim();
     if (cleaned.length < 3 || cleaned.length > 48) continue;
     if (GENERIC_HEADER_LINE.test(cleaned)) continue;
-    if (/\b(jl|jalan|telp|npwp|kec|kel|kota|rt|rw|\d{5,})\b/i.test(cleaned)) continue;
+    if (/\b(jl|jalan|telp|npwp|kec|kel|kab|kota|rt|rw|\d{5,})\b/i.test(cleaned)) continue;
     if ((cleaned.match(/[A-Za-z]/g) || []).length >= 3) {
       return cleaned;
     }
@@ -269,43 +485,89 @@ function extractMerchant(lines, fullText) {
   return '';
 }
 
-function extractLineItems(lines, totalAmount, type, categories, rules) {
+function extractLineItems(lines, totalAmount, type, categories, rules, historyTransactions) {
   if (type !== 'expense') return [];
   const items = [];
   let pendingItemName = '';
 
   for (const line of lines) {
-    if (/^(total|grand\s*total|total\s*bayar|tunai|kembali)/i.test(line)) {
+    if (STOP_ITEMS_SECTION.test(line)) {
+      break;
+    }
+
+    // Subtract item-level discounts/vouchers such as "DISKON : (4,800)" or "VOUCHER : (400)" from the preceding item.
+    const discountMatch = line.match(DISCOUNT_LINE);
+    if (discountMatch && items.length > 0) {
+      const discountVal = parseIdrNumber(discountMatch[1]);
+      if (discountVal > 0 && discountVal < items[items.length - 1].amount) {
+        items[items.length - 1].amount -= discountVal;
+      }
       pendingItemName = '';
       continue;
     }
 
-    // Two-line thermal receipt qty row: "2 X 3.200   6.400" or "1 PCS X 18.500 18.500"
+    // Two-line thermal receipt qty row: "2 X 3.200   6.400"
     const qtyPriceLine = line.match(/^\s*\d+\s*(?:pcs|bh|bks|btl|pak)?\s*[xX*]\s*[\d.,]+\s+([\d.,]+)\s*$/i);
     if (qtyPriceLine && pendingItemName) {
       const amount = parseIdrNumber(qtyPriceLine[1]);
-      if (amount >= 500 && (!totalAmount || amount <= totalAmount)) {
+      if (amount >= 100 && (!totalAmount || amount <= totalAmount)) {
         items.push({
           name: pendingItemName,
           amount,
-          category_id: suggestCategoryForText(pendingItemName, type, categories, rules),
+          category_id: suggestSmartCategory({
+            text: pendingItemName,
+            type,
+            categories,
+            rules,
+            historyTransactions,
+            allowOtherFallback: true,
+          }),
         });
       }
       pendingItemName = '';
       continue;
     }
 
-    if (NON_ITEM_LINE.test(line) && !/\b(ppn|pb1|pajak|service|ongkir|biaya\s*layanan)\b/i.test(line)) {
+    if (NON_ITEM_LINE.test(line)) {
       pendingItemName = '';
       continue;
     }
 
-    // Single-line item with trailing price: "2x Es Kopi Susu 36.000" or "Indomie Goreng 3.200"
+    // Indomaret/Alfamart single-line item with qty + unit price + total: "NESCAFE CLSC 10X2G 1 14500 14,500" or "IDM KTG PLSTK 1 300 300"
+    const retailRowMatch = line.match(/^(.+?)\s+\d+\s+[\d.,]+\s+(\d{1,3}(?:[.,]\d{3})+|\d{3,7})(?:[.,]00)?\s*$/);
+    if (retailRowMatch) {
+      const rawName = retailRowMatch[1].trim();
+      const amount = parseIdrNumber(retailRowMatch[2]);
+      const alphaCount = (rawName.match(/[A-Za-z]/g) || []).length;
+      if (
+        alphaCount >= 3
+        && amount >= 100
+        && (!totalAmount || amount <= totalAmount)
+        && !GENERIC_HEADER_LINE.test(rawName)
+      ) {
+        items.push({
+          name: rawName.slice(0, 48),
+          amount,
+          category_id: suggestSmartCategory({
+            text: rawName,
+            type,
+            categories,
+            rules,
+            historyTransactions,
+            allowOtherFallback: true,
+          }),
+        });
+        pendingItemName = '';
+        continue;
+      }
+    }
+
+    // General single-line item with trailing price: "2x Es Kopi Susu 36.000"
     const singleMatch = line.match(/^(.+?)\s+(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,7})(?:[.,]00)?\s*$/i);
     if (singleMatch) {
       const rawName = singleMatch[1]
         .replace(/^\d+\s*[xX*]\s*/, '')
-        .replace(/\s+\d+\s*[xX*]\s*[\d.,]+$/, '')
+        .replace(/\s+\d+\s*[xX*]?\s*[\d.,]+$/, '')
         .trim();
       const amount = parseIdrNumber(singleMatch[2]);
       const alphaCount = (rawName.match(/[A-Za-z]/g) || []).length;
@@ -319,7 +581,14 @@ function extractLineItems(lines, totalAmount, type, categories, rules) {
         items.push({
           name: rawName.slice(0, 48),
           amount,
-          category_id: suggestCategoryForText(rawName, type, categories, rules),
+          category_id: suggestSmartCategory({
+            text: rawName,
+            type,
+            categories,
+            rules,
+            historyTransactions,
+            allowOtherFallback: true,
+          }),
         });
         pendingItemName = '';
         continue;
@@ -349,6 +618,7 @@ export function parseIndonesianReceiptText(
     wallets = [],
     categories = [],
     rules = [],
+    historyTransactions = [],
     fallbackDate = format(new Date(), 'yyyy-MM-dd'),
   } = {},
 ) {
@@ -377,8 +647,17 @@ export function parseIndonesianReceiptText(
     }
   }
 
-  const suggestedCategoryId = suggestCategoryForText(merchant || text, type, categories, rules);
-  const items = extractLineItems(lines, amount, type, categories, rules);
+  const items = extractLineItems(lines, amount, type, categories, rules, historyTransactions);
+  const suggestedCategoryId = suggestSmartCategory({
+    text,
+    merchant,
+    items,
+    type,
+    categories,
+    rules,
+    historyTransactions,
+    allowOtherFallback: true,
+  });
 
   return {
     type,
@@ -420,7 +699,6 @@ export async function prepareReceiptImages(file) {
   const srcWidth = img.naturalWidth || img.width;
   const srcHeight = img.naturalHeight || img.height;
 
-  // 1. Compressed attachment canvas (WebP <= 1080px).
   const attachScale = Math.min(1, 1080 / Math.max(srcWidth, srcHeight));
   const attachCanvas = document.createElement('canvas');
   attachCanvas.width = Math.max(1, Math.round(srcWidth * attachScale));
@@ -439,7 +717,6 @@ export async function prepareReceiptImages(file) {
     );
   });
 
-  // 2. High-contrast grayscale OCR canvas; auto-inverts dark-mode QRIS screenshots.
   const targetOcrEdge = Math.min(1800, Math.max(1200, Math.max(srcWidth, srcHeight)));
   const ocrScale = targetOcrEdge / Math.max(srcWidth, srcHeight);
   const ocrCanvas = document.createElement('canvas');
@@ -461,7 +738,6 @@ export async function prepareReceiptImages(file) {
   for (let i = 0; i < pixels.length; i += 4) {
     let gray = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
     if (shouldInvert) gray = 255 - gray;
-    // Gentle S-curve contrast stretch keeps anti-aliased digits sharp for Tesseract.
     const contrasted = Math.max(0, Math.min(255, (gray - 128) * 1.45 + 132));
     pixels[i] = contrasted;
     pixels[i + 1] = contrasted;
@@ -601,7 +877,6 @@ export async function saveReceiptAttachment(supabase, userId, blob) {
       if (data?.publicUrl) return data.publicUrl;
     }
 
-    // Fallback to existing avatars bucket when receipts bucket has not been migrated yet.
     const avatarFallbackPath = `${userId}-receipt-${stamp}.${ext}`;
     const fallbackUpload = await supabase.storage
       .from('avatars')
