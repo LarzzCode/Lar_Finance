@@ -332,7 +332,7 @@ html.dark {
   padding-top: 1.25rem !important;
 }
 
-.visually-hidden:where(:not(:focus-within, :active)) {
+.visually-hidden {
   position: absolute !important;
   clip-path: inset(50%) !important;
   overflow: hidden !important;
@@ -342,6 +342,37 @@ html.dark {
   padding: 0 !important;
   border: 0 !important;
   white-space: nowrap !important;
+}
+
+/* Full-bleed transparent file input keeps a stable hit rect so iOS Safari/PWA picker menus never auto-dismiss. */
+.lf-file-trigger {
+  position: relative;
+  overflow: hidden;
+}
+
+.lf-file-trigger:has(.lf-file-overlay-input:focus-visible) {
+  outline: 2px solid #6366f1 !important;
+  outline-offset: 2px;
+}
+
+.lf-file-overlay-input {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0 !important;
+  cursor: pointer !important;
+  z-index: 10 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.lf-file-overlay-input:disabled {
+  cursor: not-allowed !important;
+  pointer-events: none !important;
 }
 
 dialog.lf-native-dialog {

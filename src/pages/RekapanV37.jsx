@@ -4,8 +4,10 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownRight,
   ArrowUpRight,
+  BarChart3,
   Calendar,
   CalendarRange,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -17,6 +19,7 @@ import {
   ReceiptText,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sun,
   Trash2,
   Upload,
@@ -102,7 +105,65 @@ export default function RekapanV37() {
   const [selected, setSelected] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [showCharts, setShowCharts] = useState(false);
   const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
+
+  const resetAllFilters = () => {
+    setTimeframe('month');
+    setTypeFilter('all');
+    changeWalletFilter('all');
+    setDateFrom('');
+    setDateTo('');
+    setActivePreset('all');
+    setQuery('');
+  };
+
+  const activeFilterChips = useMemo(() => {
+    const chips = [];
+    if (timeframe !== 'month') {
+      chips.push({
+        key: 'timeframe',
+        label: `Kelompok: ${timeframe === 'week' ? 'Mingguan' : 'Harian'}`,
+        clear: () => setTimeframe('month'),
+      });
+    }
+    if (typeFilter !== 'all') {
+      chips.push({
+        key: 'type',
+        label: typeFilter === 'expense' ? 'Jenis: Pengeluaran' : 'Jenis: Pemasukan',
+        clear: () => setTypeFilter('all'),
+      });
+    }
+    if (walletFilter !== 'all') {
+      const wName = wallets.find((w) => String(w.id) === String(walletFilter))?.name || 'Dompet dipilih';
+      chips.push({
+        key: 'wallet',
+        label: `Dompet: ${wName}`,
+        clear: () => changeWalletFilter('all'),
+      });
+    }
+    if (activePreset !== 'all' || dateFrom || dateTo) {
+      const presetNames = {
+        '7d': '7 Hari Terakhir',
+        '30d': '30 Hari Terakhir',
+        month: 'Bulan Ini',
+        payday: 'Siklus Tgl 25',
+      };
+      const rangeText = presetNames[activePreset]
+        || `${dateFrom || 'Awal'} s/d ${dateTo || 'Sekarang'}`;
+      chips.push({
+        key: 'date',
+        label: `Rentang: ${rangeText}`,
+        clear: () => {
+          setActivePreset('all');
+          setDateFrom('');
+          setDateTo('');
+        },
+      });
+    }
+    return chips;
+  }, [timeframe, typeFilter, walletFilter, wallets, activePreset, dateFrom, dateTo]);
 
   const openReceiptViewer = async (tx) => {
     const ref = extractReceiptRef(tx?.tags);
@@ -471,12 +532,12 @@ export default function RekapanV37() {
   return (
     <main className="min-h-screen pb-36 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
       <div className="max-w-7xl mx-auto px-4 md:px-8">
-        <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5 mb-7 md:mb-9">
+        <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5 mb-6 md:mb-8">
           <div>
             <p className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-500 dark:text-slate-400">Reports · Lifetime</p>
-            <h1 className="text-[2rem] md:text-[2.7rem] leading-tight font-semibold tracking-[-0.04em] mt-1">Laporan semua waktu</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-2xl">
-              Histori finansial kumulatif kamu. Gunakan filter periode dan jenis transaksi untuk meninjau arus kas secara bulanan, mingguan, atau harian.
+            <h1 className="text-[2rem] md:text-[2.7rem] leading-tight font-semibold tracking-[-0.04em] mt-1">Laporan transaksi</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-2xl">
+              Daftar seluruh transaksi tersusun langsung di bawah ringkasan. Buka panel Filter atau Grafik hanya saat kamu membutuhkannya.
             </p>
           </div>
 
@@ -502,29 +563,35 @@ export default function RekapanV37() {
             >
               {isDark ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
             </button>
-            <input
-              id="import-excel-input"
-              name="importExcelFile"
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={handleImportExcel}
-              disabled={saving}
-              className="visually-hidden"
-            />
-            <label
-              htmlFor="import-excel-input"
-              className={`liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium ${saving ? 'opacity-50 pointer-events-none' : ''}`}
+            <div
+              className={`lf-file-trigger liquid-nav min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold ${
+                saving ? 'opacity-50 pointer-events-none' : ''
+              }`}
             >
+              <input
+                id="import-excel-input"
+                name="importExcelFile"
+                type="file"
+                accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/comma-separated-values"
+                aria-label="Import file Excel atau CSV"
+                onChange={handleImportExcel}
+                disabled={saving}
+                className="lf-file-overlay-input border-0"
+              />
               <Upload size={15} aria-hidden="true" />
               <span>Import Excel</span>
-            </label>
-            <button type="button" disabled={saving} onClick={exportExcel} className="liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium disabled:opacity-50">
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={exportExcel}
+              className="liquid-nav min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold disabled:opacity-50"
+            >
               <Download size={15} aria-hidden="true" /> {saving ? 'Memproses…' : 'Backup Excel'}
             </button>
           </div>
         </header>
 
-        {/* Stat Cards based on active filter */}
         <section className="grid sm:grid-cols-3 gap-3 md:gap-4 mb-5">
           {typeFilter === 'expense' ? (
             <>
@@ -562,282 +629,377 @@ export default function RekapanV37() {
           )}
         </section>
 
-        {/* Filter Controls: Periode, Jenis, & Rentang Tanggal Kustom */}
-        <section className="liquid-nav rounded-[2rem] p-4 md:p-5 mb-5 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            {/* Periode filter */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <Calendar size={14} />
-                <span className="text-[10px] uppercase tracking-[0.16em] font-semibold">Periode</span>
-              </div>
-              <div className="grid grid-cols-3 sm:inline-flex liquid-nav-pill rounded-2xl p-1 gap-1">
-                {[
-                  { key: 'month', label: 'Per Bulan' },
-                  { key: 'week', label: 'Per Minggu' },
-                  { key: 'day', label: 'Per Hari' },
-                ].map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setTimeframe(tab.key)}
-                    className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold transition-all text-center ${
-                      timeframe === tab.key
-                        ? 'liquid-primary text-white shadow-sm'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Jenis & Dompet filter */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                <div className="flex items-center gap-1.5 text-slate-400">
-                  <Filter size={14} />
-                  <span className="text-[10px] uppercase tracking-[0.16em] font-semibold">Jenis</span>
-                </div>
-                <div className="grid grid-cols-3 sm:inline-flex liquid-nav-pill rounded-2xl p-1 gap-1">
-                  {[
-                    { key: 'all', label: 'Semua' },
-                    { key: 'expense', label: 'Pengeluaran' },
-                    { key: 'income', label: 'Pemasukan' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setTypeFilter(tab.key)}
-                      className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold transition-all text-center ${
-                        typeFilter === tab.key
-                          ? 'liquid-primary text-white shadow-sm'
-                          : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 liquid-nav-pill rounded-2xl px-3.5 py-2 sm:py-1.5">
-                <WalletCards size={14} className="text-slate-400 shrink-0" />
-                <select
-                  value={walletFilter}
-                  onChange={(e) => changeWalletFilter(e.target.value)}
-                  className="w-full sm:w-auto text-xs font-semibold bg-transparent border-0 p-0 outline-none shadow-none cursor-pointer"
-                  aria-label="Filter berdasarkan dompet"
-                >
-                  <option value="all">Semua Dompet</option>
-                  {wallets.map((w) => (
-                    <option key={w.id} value={String(w.id)}>{w.name}</option>
-                  ))}
-                </select>
+        <div className="liquid-nav rounded-[1.8rem] p-3 sm:p-3.5 mb-4 space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <search className="relative flex-1">
+              <label htmlFor="rekap-search-input" className="visually-hidden">
+                Cari transaksi, merchant, atau tag
               </label>
-            </div>
-          </div>
-
-          {/* Custom Date Range filter */}
-          <div className="pt-4 border-t border-white/50 dark:border-white/10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <div className="flex items-center gap-1.5 text-slate-400 shrink-0">
-                <CalendarRange size={14} />
-                <span className="text-[10px] uppercase tracking-[0.16em] font-semibold">Rentang</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { key: 'all', label: 'Semua Waktu' },
-                  { key: '7d', label: '7 Hari' },
-                  { key: '30d', label: '30 Hari' },
-                  { key: 'month', label: 'Bulan Ini' },
-                  { key: 'payday', label: 'Siklus Tgl 25' },
-                ].map((preset) => (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    onClick={() => applyDatePreset(preset.key)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                      activePreset === preset.key
-                        ? 'liquid-primary text-white shadow-sm'
-                        : 'liquid-nav-pill text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
-              <label className="flex items-center gap-2 liquid-nav-pill rounded-2xl px-3 py-1.5">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 shrink-0">Dari</span>
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => {
-                    setDateFrom(e.target.value);
-                    setActivePreset('custom');
-                  }}
-                  className="w-full sm:w-auto text-xs font-semibold bg-transparent border-0 p-0 outline-none shadow-none"
-                />
-              </label>
-
-              <label className="flex items-center gap-2 liquid-nav-pill rounded-2xl px-3 py-1.5">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 shrink-0">Sampai</span>
-                <input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => {
-                    setDateTo(e.target.value);
-                    setActivePreset('custom');
-                  }}
-                  className="w-full sm:w-auto text-xs font-semibold bg-transparent border-0 p-0 outline-none shadow-none"
-                />
-              </label>
-
-              {(dateFrom || dateTo) && (
-                <button
-                  type="button"
-                  onClick={() => applyDatePreset('all')}
-                  className="col-span-2 sm:col-span-1 liquid-nav-pill px-3 py-2 rounded-2xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition inline-flex items-center justify-center gap-1.5 shrink-0"
-                  title="Reset filter tanggal"
-                >
-                  <RotateCcw size={13} /> Reset
-                </button>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section className="grid lg:grid-cols-[.76fr_1.24fr] gap-5 mb-5">
-          {/* Category breakdown */}
-          <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-            <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">{categoryRankings.title}</p>
-            <h2 className="text-lg md:text-xl font-semibold mt-1 mb-5">Terbesar di histori</h2>
-
-            {categoryRankings.items.length ? (
-              <div className="space-y-4">
-                {categoryRankings.items.slice(0, 7).map((item, index) => {
-                  const percent = categoryRankings.total > 0 ? (item.value / categoryRankings.total) * 100 : 0;
-                  return (
-                    <div key={item.name}>
-                      <div className="flex items-center justify-between gap-3 text-sm">
-                        <span className="font-medium text-slate-600 dark:text-slate-300 truncate">{index + 1}. {item.name}</span>
-                        <span className="font-semibold lf-money">{rupiah(item.value)}</span>
-                      </div>
-                      <div className="mt-2 h-1.5 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${typeFilter === 'income' ? 'bg-emerald-500' : 'bg-slate-800 dark:bg-slate-200'}`}
-                          style={{ width: `${Math.min(percent, 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="py-14 text-center text-sm text-slate-400">
-                {typeFilter === 'income' ? 'Belum ada data pemasukan.' : 'Belum ada data pengeluaran.'}
-              </div>
-            )}
-          </div>
-
-          {/* Cashflow Rhythm */}
-          <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-            <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">
-              {timeframe === 'day' ? 'Daily rhythm' : timeframe === 'week' ? 'Weekly rhythm' : 'Monthly rhythm'}
-            </p>
-            <h2 className="text-lg md:text-xl font-semibold mt-1">
-              Arus kas {timeframe === 'day' ? 'per hari' : timeframe === 'week' ? 'per minggu' : 'per bulan'}
-            </h2>
-            <p className="text-xs text-slate-400 mt-1 mb-6">
-              Visualisasi ritme arus kas {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}, dengan total utama tetap kumulatif.
-            </p>
-
-            <div className="space-y-5">
-              {rhythmGroups.map((group) => (
-                <div key={group.key}>
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate capitalize">{group.label}</span>
-                    <span className={`text-xs font-medium lf-money shrink-0 ${group.net < 0 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-300'}`}>
-                      Net {group.net >= 0 ? '+' : ''}{rupiah(group.net)}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {(typeFilter === 'all' || typeFilter === 'income') && (
-                      <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-                        <span className="text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Masuk</span>
-                        <div className="h-2 rounded-full bg-emerald-500/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-emerald-500"
-                            style={{ width: `${Math.max(group.income ? 4 : 0, (group.income / maxGroup) * 100)}%` }}
-                          />
-                        </div>
-                        <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.income)}</span>
-                      </div>
-                    )}
-                    {(typeFilter === 'all' || typeFilter === 'expense') && (
-                      <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-                        <span className="text-[10px] uppercase tracking-wide text-rose-500">Keluar</span>
-                        <div className="h-2 rounded-full bg-rose-500/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-rose-500"
-                            style={{ width: `${Math.max(group.expense ? 4 : 0, (group.expense / maxGroup) * 100)}%` }}
-                          />
-                        </div>
-                        <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.expense)}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-
-              {!rhythmGroups.length && <div className="py-16 text-center text-sm text-slate-400">Belum ada data.</div>}
-            </div>
-          </div>
-        </section>
-
-        {/* Grouped Transactions List with Pagination */}
-        <section id="transactions-section" className="liquid-nav rounded-[2.3rem] p-5 md:p-7">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">
-                {typeFilter === 'expense' ? 'Histori Pengeluaran' : typeFilter === 'income' ? 'Histori Pemasukan' : 'Transactions'}
-              </p>
-              <h2 className="text-xl md:text-2xl font-semibold mt-1">
-                Histori {timeframe === 'day' ? 'per hari' : timeframe === 'week' ? 'per minggu' : 'per bulan'}
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                {filtered.length} transaksi
-                {query ? ` untuk "${query}"` : ''}
-                {effectiveRange.from || effectiveRange.to
-                  ? ` · ${effectiveRange.from ? format(parseISO(effectiveRange.from), 'd MMM yyyy', { locale: id }) : 'Awal'} – ${effectiveRange.to ? format(parseISO(effectiveRange.to), 'd MMM yyyy', { locale: id }) : 'Sekarang'}`
-                  : ''}
-                {` · Halaman ${page} dari ${totalPages}`}
-              </p>
-            </div>
-            <label className="relative md:w-80">
-              <Search size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
               <input
+                id="rekap-search-input"
+                type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Cari transaksi / tag..."
-                className="w-full rounded-2xl pl-10 pr-10 py-3 text-sm font-medium outline-none"
+                placeholder="Cari transaksi, toko, atau #tag..."
+                className="w-full min-h-[44px] rounded-2xl pl-10 pr-10 py-2.5 text-sm font-medium outline-none"
               />
               {query && (
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                   aria-label="Bersihkan pencarian"
                 >
-                  <X size={15} />
+                  <X size={15} aria-hidden="true" />
                 </button>
               )}
-            </label>
+            </search>
+
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowFilters((curr) => !curr)}
+                aria-expanded={showFilters}
+                className={`min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition ${
+                  showFilters || activeFilterChips.length > 0
+                    ? 'liquid-primary text-white shadow-sm'
+                    : 'liquid-nav-pill text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                <span>Filter{activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ''}</span>
+                <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${showFilters ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCharts((curr) => !curr)}
+                aria-expanded={showCharts}
+                className={`min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition ${
+                  showCharts
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'liquid-nav-pill text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <BarChart3 size={15} aria-hidden="true" />
+                <span>{showCharts ? 'Tutup grafik' : 'Lihat grafik'}</span>
+              </button>
+            </div>
+          </div>
+
+          {activeFilterChips.length > 0 && (
+            <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">Aktif:</span>
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={chip.clear}
+                  className="min-h-[32px] px-2.5 py-1 rounded-xl bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-indigo-500/20 transition"
+                >
+                  <span>{chip.label}</span>
+                  <X size={12} aria-hidden="true" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-1 ml-auto"
+              >
+                <RotateCcw size={12} aria-hidden="true" /> Reset semua
+              </button>
+            </div>
+          )}
+        </div>
+
+        <AnimatePresence initial={false}>
+          {showFilters && (
+            <motion.section
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.16 }}
+              className="liquid-nav rounded-[2rem] p-4 sm:p-5 mb-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/70 dark:border-white/10">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Pengaturan filter & pengelompokan laporan
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowFilters(false)}
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-300"
+                >
+                  Sembunyikan
+                </button>
+              </div>
+
+              <div className="grid md:grid-cols-3 gap-4">
+                <div>
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                    <Calendar size={13} aria-hidden="true" /> Kelompok tampilan
+                  </span>
+                  <div className="grid grid-cols-3 liquid-nav-pill rounded-2xl p-1 gap-1">
+                    {[
+                      { key: 'month', label: 'Bulanan' },
+                      { key: 'week', label: 'Mingguan' },
+                      { key: 'day', label: 'Harian' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setTimeframe(tab.key)}
+                        className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all text-center ${
+                          timeframe === tab.key
+                            ? 'liquid-primary text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                    <Filter size={13} aria-hidden="true" /> Jenis arus kas
+                  </span>
+                  <div className="grid grid-cols-3 liquid-nav-pill rounded-2xl p-1 gap-1">
+                    {[
+                      { key: 'all', label: 'Semua' },
+                      { key: 'expense', label: 'Keluar' },
+                      { key: 'income', label: 'Masuk' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setTypeFilter(tab.key)}
+                        className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all text-center ${
+                          typeFilter === tab.key
+                            ? 'liquid-primary text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="rekap-wallet-select" className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                    <WalletCards size={13} aria-hidden="true" /> Sumber dompet
+                  </label>
+                  <select
+                    id="rekap-wallet-select"
+                    value={walletFilter}
+                    onChange={(e) => changeWalletFilter(e.target.value)}
+                    className="w-full min-h-[46px] rounded-2xl px-3.5 py-2.5 text-xs font-semibold outline-none"
+                  >
+                    <option value="all">Semua dompet</option>
+                    {wallets.map((w) => (
+                      <option key={w.id} value={String(w.id)}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-3.5 border-t border-slate-200/70 dark:border-white/10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+                <div>
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                    <CalendarRange size={13} aria-hidden="true" /> Pintasan rentang waktu
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { key: 'all', label: 'Semua waktu' },
+                      { key: 'month', label: 'Bulan ini' },
+                      { key: 'payday', label: 'Siklus tgl 25' },
+                      { key: '7d', label: '7 hari' },
+                      { key: '30d', label: '30 hari' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => applyDatePreset(preset.key)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                          activePreset === preset.key
+                            ? 'liquid-primary text-white shadow-sm'
+                            : 'liquid-nav-pill text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
+                  <div>
+                    <label htmlFor="rekap-date-from" className="block text-[10px] uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Dari tanggal
+                    </label>
+                    <input
+                      id="rekap-date-from"
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => {
+                        setDateFrom(e.target.value);
+                        setActivePreset('custom');
+                      }}
+                      className="w-full min-h-[42px] rounded-xl px-3 py-2 text-xs font-semibold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rekap-date-to" className="block text-[10px] uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      Sampai tanggal
+                    </label>
+                    <input
+                      id="rekap-date-to"
+                      type="date"
+                      value={dateTo}
+                      onChange={(e) => {
+                        setDateTo(e.target.value);
+                        setActivePreset('custom');
+                      }}
+                      className="w-full min-h-[42px] rounded-xl px-3 py-2 text-xs font-semibold outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {showCharts && (
+            <motion.section
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.16 }}
+              className="mb-5 space-y-3"
+            >
+              <div className="flex items-center justify-between px-1">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Visualisasi kategori & ritme arus kas
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowCharts(false)}
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-300"
+                >
+                  Sembunyikan grafik
+                </button>
+              </div>
+
+              <div className="grid lg:grid-cols-[.76fr_1.24fr] gap-5">
+                <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
+                  <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">{categoryRankings.title}</p>
+                  <h2 className="text-lg md:text-xl font-semibold mt-1 mb-5">Terbesar di histori</h2>
+
+                  {categoryRankings.items.length ? (
+                    <div className="space-y-4">
+                      {categoryRankings.items.slice(0, 7).map((item, index) => {
+                        const percent = categoryRankings.total > 0 ? (item.value / categoryRankings.total) * 100 : 0;
+                        return (
+                          <div key={item.name}>
+                            <div className="flex items-center justify-between gap-3 text-sm">
+                              <span className="font-medium text-slate-600 dark:text-slate-300 truncate">{index + 1}. {item.name}</span>
+                              <span className="font-semibold lf-money">{rupiah(item.value)}</span>
+                            </div>
+                            <div className="mt-2 h-1.5 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${typeFilter === 'income' ? 'bg-emerald-500' : 'bg-slate-800 dark:bg-slate-200'}`}
+                                style={{ width: `${Math.min(percent, 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="py-14 text-center text-sm text-slate-400">
+                      {typeFilter === 'income' ? 'Belum ada data pemasukan.' : 'Belum ada data pengeluaran.'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
+                  <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">
+                    {timeframe === 'day' ? 'Daily rhythm' : timeframe === 'week' ? 'Weekly rhythm' : 'Monthly rhythm'}
+                  </p>
+                  <h2 className="text-lg md:text-xl font-semibold mt-1">
+                    Arus kas {timeframe === 'day' ? 'per hari' : timeframe === 'week' ? 'per minggu' : 'per bulan'}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1 mb-6">
+                    Visualisasi ritme arus kas {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}, dengan total utama tetap kumulatif.
+                  </p>
+
+                  <div className="space-y-5">
+                    {rhythmGroups.map((group) => (
+                      <div key={group.key}>
+                        <div className="flex items-center justify-between gap-3 mb-2">
+                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate capitalize">{group.label}</span>
+                          <span className={`text-xs font-medium lf-money shrink-0 ${group.net < 0 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-300'}`}>
+                            Net {group.net >= 0 ? '+' : ''}{rupiah(group.net)}
+                          </span>
+                        </div>
+
+                        <div className="space-y-2">
+                          {(typeFilter === 'all' || typeFilter === 'income') && (
+                            <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
+                              <span className="text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Masuk</span>
+                              <div className="h-2 rounded-full bg-emerald-500/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-emerald-500"
+                                  style={{ width: `${Math.max(group.income ? 4 : 0, (group.income / maxGroup) * 100)}%` }}
+                                />
+                              </div>
+                              <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.income)}</span>
+                            </div>
+                          )}
+                          {(typeFilter === 'all' || typeFilter === 'expense') && (
+                            <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
+                              <span className="text-[10px] uppercase tracking-wide text-rose-500">Keluar</span>
+                              <div className="h-2 rounded-full bg-rose-500/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-rose-500"
+                                  style={{ width: `${Math.max(group.expense ? 4 : 0, (group.expense / maxGroup) * 100)}%` }}
+                                />
+                              </div>
+                              <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.expense)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+
+                    {!rhythmGroups.length && <div className="py-16 text-center text-sm text-slate-400">Belum ada data.</div>}
+                  </div>
+                </div>
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
+
+        {/* Grouped Transactions List with Pagination */}
+        <section id="transactions-section" className="liquid-nav rounded-[2.3rem] p-5 md:p-7">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
+            <div>
+              <h2 className="text-xl md:text-2xl font-semibold">
+                Riwayat transaksi {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {filtered.length} transaksi
+                {query ? ` cocok dengan "${query}"` : ''}
+                {effectiveRange.from || effectiveRange.to
+                  ? ` · ${effectiveRange.from ? format(parseISO(effectiveRange.from), 'd MMM yyyy', { locale: id }) : 'Awal'} s/d ${effectiveRange.to ? format(parseISO(effectiveRange.to), 'd MMM yyyy', { locale: id }) : 'Sekarang'}`
+                  : ''}
+                {` · Halaman ${page} dari ${totalPages}`}
+              </p>
+            </div>
           </div>
 
           {loading ? (

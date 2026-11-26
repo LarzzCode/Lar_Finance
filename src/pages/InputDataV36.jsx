@@ -37,6 +37,7 @@ import {
   SplitSquareHorizontal,
   Tags,
   Trash2,
+  Upload,
   Users,
   Utensils,
   Wallet,
@@ -57,6 +58,7 @@ import {
 } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import NativeModalDialog from '../components/NativeModalDialog';
+import LiveCameraModal from '../components/LiveCameraModal';
 
 const ICON_MAP = {
   Utensils,
@@ -126,6 +128,7 @@ export default function InputDataV36() {
   const [scanProgress, setScanProgress] = useState(0);
   const [receiptData, setReceiptData] = useState(null);
   const [receiptZoomOpen, setReceiptZoomOpen] = useState(false);
+  const [liveCameraOpen, setLiveCameraOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
   const loadData = async (preserveCategory = false, overrideType = type) => {
@@ -607,37 +610,45 @@ export default function InputDataV36() {
                       Scan struk belanja atau bukti QRIS
                     </h2>
                     <p id="receipt-upload-hint" className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                      Pilih foto, tarik gambar ke kotak ini, atau tekan <kbd className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[11px] font-semibold">Ctrl+V</kbd> untuk membaca nominal, merchant, dan daftar item otomatis.
+                      Foto struk langsung lewat kamera live, pilih screenshot dari galeri, atau tekan <kbd className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[11px] font-semibold">Ctrl+V</kbd>.
                     </p>
                   </div>
                 </div>
 
-                <div className="shrink-0">
-                  <input
-                    id="receipt-file-input"
-                    name="receiptFile"
-                    type="file"
-                    accept="image/*"
-                    aria-describedby="receipt-upload-hint"
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+                  <button
+                    type="button"
                     disabled={scanningReceipt}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) handleReceiptFile(file);
-                      event.target.value = '';
-                    }}
-                    className="visually-hidden"
-                  />
-                  <label
-                    htmlFor="receipt-file-input"
-                    className={`min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-semibold inline-flex items-center gap-2 transition ${
-                      scanningReceipt
-                        ? 'opacity-60 cursor-not-allowed liquid-nav-pill'
-                        : 'liquid-primary text-white'
-                    }`}
+                    onClick={() => setLiveCameraOpen(true)}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-2xl liquid-primary text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     <Camera size={15} aria-hidden="true" />
-                    <span>{scanningReceipt ? 'Membaca struk…' : receiptData ? 'Ganti foto struk' : 'Pilih foto / kamera'}</span>
-                  </label>
+                    <span>Kamera live</span>
+                  </button>
+
+                  <div
+                    className={`lf-file-trigger min-h-[44px] px-3.5 py-2.5 rounded-2xl liquid-nav-pill text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 ${
+                      scanningReceipt ? 'opacity-50 pointer-events-none' : ''
+                    }`}
+                  >
+                    <input
+                      id="receipt-file-input"
+                      name="receiptFile"
+                      type="file"
+                      accept="image/*"
+                      aria-label="Pilih foto struk atau screenshot dari perangkat"
+                      aria-describedby="receipt-upload-hint"
+                      disabled={scanningReceipt}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) handleReceiptFile(file);
+                        event.target.value = '';
+                      }}
+                      className="lf-file-overlay-input border-0"
+                    />
+                    <Upload size={15} aria-hidden="true" />
+                    <span>{receiptData ? 'Ganti file' : 'Pilih galeri'}</span>
+                  </div>
                 </div>
               </div>
 
@@ -1080,6 +1091,12 @@ export default function InputDataV36() {
           </aside>
         </div>
       </div>
+
+      <LiveCameraModal
+        open={liveCameraOpen}
+        onClose={() => setLiveCameraOpen(false)}
+        onCapture={(file) => handleReceiptFile(file)}
+      />
 
       <NativeModalDialog
         open={receiptZoomOpen}

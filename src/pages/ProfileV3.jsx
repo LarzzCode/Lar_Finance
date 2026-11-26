@@ -108,10 +108,10 @@ export default function ProfileV3() {
                 <div className="w-full h-full rounded-[2rem] bg-white/70 dark:bg-white/[.06] p-1.5 shadow-xl">
                   <img src={avatarUrl || defaultAvatar} alt="Profile" className="w-full h-full object-cover rounded-[1.65rem] bg-slate-200" />
                 </div>
-                <label className="absolute -right-2 -bottom-2 w-11 h-11 rounded-2xl liquid-primary text-white flex items-center justify-center shadow-lg cursor-pointer" title="Ganti foto profil">
-                  <input type="file" className="hidden" accept="image/*" onChange={uploadAvatar} disabled={uploading} aria-label="Upload foto profil" />
-                  <Camera size={17} />
-                </label>
+                <div className="lf-file-trigger absolute -right-2 -bottom-2 w-11 h-11 rounded-2xl liquid-primary text-white flex items-center justify-center shadow-lg" title="Ganti foto profil">
+                  <input type="file" className="lf-file-overlay-input border-0" accept="image/*" onChange={uploadAvatar} disabled={uploading} aria-label="Upload foto profil" />
+                  <Camera size={17} aria-hidden="true" />
+                </div>
               </div>
 
               <div className="mt-5 text-center lg:text-left">
