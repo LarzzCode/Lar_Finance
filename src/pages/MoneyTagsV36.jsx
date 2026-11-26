@@ -3,7 +3,7 @@ import { Hash, Save, Search, Tags } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { extractReceiptRef, fetchAllUserRows, rupiah, visibleUserTags, withReceiptTag } from '../lib/financeDataV35';
 
 const parseTags = (value) =>
   [...new Set(
@@ -37,7 +37,7 @@ export default function MoneyTagsV36() {
 
     const rows = data || [];
     setTransactions(rows);
-    setDrafts(Object.fromEntries(rows.map((tx) => [tx.id, (tx.tags || []).join(', ')])));
+    setDrafts(Object.fromEntries(rows.map((tx) => [tx.id, visibleUserTags(tx.tags).join(', ')])));
     setLoading(false);
   };
 
@@ -46,7 +46,7 @@ export default function MoneyTagsV36() {
   const tagStats = useMemo(() => {
     const map = new Map();
     transactions.forEach((tx) => {
-      (tx.tags || []).forEach((rawTag) => {
+      visibleUserTags(tx.tags).forEach((rawTag) => {
         const tag = String(rawTag || '').trim();
         if (!tag) return;
         const key = tag.toLowerCase();
@@ -63,18 +63,21 @@ export default function MoneyTagsV36() {
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return transactions.filter((tx) => {
-      const matchesTag = !activeTag || (tx.tags || []).some((tag) => tag.toLowerCase() === activeTag.toLowerCase());
+      const userTags = visibleUserTags(tx.tags);
+      const matchesTag = !activeTag || userTags.some((tag) => tag.toLowerCase() === activeTag.toLowerCase());
       const matchesQuery = !term
         || (tx.description || '').toLowerCase().includes(term)
         || (tx.categories?.name || '').toLowerCase().includes(term)
         || (tx.wallets?.name || '').toLowerCase().includes(term)
-        || (tx.tags || []).some((tag) => tag.toLowerCase().includes(term));
+        || userTags.some((tag) => tag.toLowerCase().includes(term));
       return matchesTag && matchesQuery;
     });
   }, [transactions, query, activeTag]);
 
   const saveTags = async (tx) => {
-    const tags = parseTags(drafts[tx.id]);
+    const userTags = parseTags(drafts[tx.id]);
+    const billTags = (tx.tags || []).filter((t) => String(t).toLowerCase().startsWith('bill:'));
+    const tags = withReceiptTag([...userTags, ...billTags], extractReceiptRef(tx.tags));
     setSavingId(tx.id);
     const { error } = await supabase
       .from('transactions')

@@ -6,6 +6,7 @@ import {
   ArrowDownRight,
   ArrowRightLeft,
   ArrowUpRight,
+  BarChart3,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
@@ -21,7 +22,8 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { currentMonthRange, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { usePrivacy } from '../context/PrivacyContext';
+import { currentMonthRange, extractReceiptRef, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 import { buildFinancialForecast } from '../lib/forecastingV33';
 import ForecastSnapshotV33 from '../components/ForecastSnapshotV33';
 
@@ -33,14 +35,14 @@ const percentChange = (current, previous) => {
 export default function HomeV37() {
   const { user } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const { isStealth, toggleStealth } = usePrivacy();
   const [profile, setProfile] = useState({ full_name: '', avatar_url: '' });
   const [allTx, setAllTx] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [walletCount, setWalletCount] = useState(0);
   const [forecastData, setForecastData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [hideAmount, setHideAmount] = useState(false);
-  const [summaryMode, setSummaryMode] = useState('lifetime'); // 'lifetime' | 'monthly'
+  const [summaryMode, setSummaryMode] = useState('lifetime');
   const [selectedMonthDate, setSelectedMonthDate] = useState(new Date());
 
   useEffect(() => {
@@ -182,7 +184,7 @@ export default function HomeV37() {
   const alertBudget = budgetState.find((item) => item.percent >= 70);
   const expenseDelta = percentChange(week.current.expense, week.previous.expense);
   const firstName = profile.full_name?.trim().split(' ')[0] || 'Boss';
-  const display = (value) => hideAmount ? '••••••' : loading ? '…' : rupiah(value);
+  const display = (value) => (loading ? '…' : rupiah(value));
 
   return (
     <main className="min-h-screen pb-36 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
@@ -195,17 +197,35 @@ export default function HomeV37() {
             <h1 className="min-w-0 text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Hi, {firstName}</h1>
             <div className="flex items-center gap-2 shrink-0">
               <button
+                type="button"
+                onClick={toggleStealth}
+                aria-pressed={isStealth}
+                aria-label="Sensor nominal uang"
+                title="Mode privasi (shortcut B)"
+                className={`w-11 h-11 rounded-full md:hidden flex items-center justify-center border shadow-sm transition ${
+                  isStealth
+                    ? 'bg-indigo-600 text-white border-indigo-500'
+                    : 'liquid-nav text-slate-600 dark:text-slate-300 border-white/60 dark:border-white/10'
+                }`}
+              >
+                {isStealth ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
                 onClick={toggleTheme}
                 className="w-11 h-11 rounded-full liquid-nav text-slate-600 dark:text-slate-300 md:hidden flex items-center justify-center border border-white/60 dark:border-white/10 shadow-sm"
                 aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
                 title={isDark ? 'Mode terang' : 'Mode gelap'}
               >
-                {isDark ? <Sun size={17} /> : <Moon size={17} />}
+                {isDark ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
               </button>
               <Link to="/profile" className="shrink-0 block rounded-full overflow-hidden" aria-label="Buka profil">
                 <img
                   src={profile.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(firstName)}&background=111827&color=fff`}
-                  alt="Profile"
+                  alt="Profil pengguna"
+                  width={44}
+                  height={44}
+                  fetchPriority="high"
                   className="lf-avatar w-11 h-11 aspect-square rounded-full object-cover object-center block shrink-0"
                 />
               </Link>
@@ -253,7 +273,7 @@ export default function HomeV37() {
                   className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition"
                   aria-label="Bulan sebelumnya"
                 >
-                  <ChevronLeft size={16} />
+                  <ChevronLeft size={16} aria-hidden="true" />
                 </button>
                 <span className="text-xs font-semibold capitalize px-2 min-w-[110px] text-center select-none">
                   {monthName}
@@ -264,7 +284,7 @@ export default function HomeV37() {
                   className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition"
                   aria-label="Bulan berikutnya"
                 >
-                  <ChevronRight size={16} />
+                  <ChevronRight size={16} aria-hidden="true" />
                 </button>
               </div>
               {!isSameMonth(selectedMonthDate, new Date()) && (
@@ -281,7 +301,7 @@ export default function HomeV37() {
         </div>
 
         <section className="relative overflow-hidden rounded-[2.5rem] border border-white/70 dark:border-white/10 bg-white/52 dark:bg-slate-900/48 backdrop-blur-[30px] p-6 md:p-9 mb-5">
-          <div className="absolute -right-20 -top-20 w-64 h-64 rounded-full bg-rose-300/20 blur-3xl" />
+          <div className="absolute -right-20 -top-20 w-64 h-64 rounded-full bg-rose-300/20 blur-3xl pointer-events-none" />
           <div className="relative grid lg:grid-cols-[1.2fr_.8fr] gap-7 lg:items-end">
             <div>
               <div className="flex items-start justify-between gap-4">
@@ -296,12 +316,18 @@ export default function HomeV37() {
                   </p>
                 </div>
                 <button
-                  onClick={() => setHideAmount((value) => !value)}
-                  className="liquid-nav-pill w-10 h-10 rounded-2xl inline-flex items-center justify-center text-slate-700 dark:text-slate-200"
-                  aria-label={hideAmount ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
-                  title={hideAmount ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
+                  type="button"
+                  onClick={toggleStealth}
+                  aria-pressed={isStealth}
+                  className={`w-11 h-11 rounded-2xl inline-flex items-center justify-center transition ${
+                    isStealth
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'liquid-nav-pill text-slate-700 dark:text-slate-200'
+                  }`}
+                  aria-label="Sensor nominal uang"
+                  title="Mode privasi (shortcut B)"
                 >
-                  {hideAmount ? <EyeOff size={18} strokeWidth={1.9} /> : <Eye size={18} strokeWidth={1.9} />}
+                  {isStealth ? <EyeOff size={18} strokeWidth={1.9} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.9} aria-hidden="true" />}
                 </button>
               </div>
               <p className="lf-money text-[clamp(1.85rem,9.2vw,2.8rem)] md:text-[4.5rem] leading-none font-semibold tracking-[-0.055em] mt-5 whitespace-nowrap">
@@ -340,8 +366,8 @@ export default function HomeV37() {
                 <h2 className="text-xl font-semibold mt-1">Minggu ini vs minggu lalu</h2>
               </div>
               {expenseDelta <= 0
-                ? <ArrowDownRight className="text-emerald-500" size={20} />
-                : <ArrowUpRight className="text-rose-500" size={20} />}
+                ? <ArrowDownRight className="text-emerald-500" size={20} aria-hidden="true" />
+                : <ArrowUpRight className="text-rose-500" size={20} aria-hidden="true" />}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
@@ -366,7 +392,7 @@ export default function HomeV37() {
                 </p>
                 <h2 className="text-xl font-semibold mt-1">Batas pengeluaran</h2>
               </div>
-              <Target size={20} className="text-indigo-500" />
+              <Target size={20} className="text-indigo-500" aria-hidden="true" />
             </div>
 
             {alertBudget ? (
@@ -383,11 +409,11 @@ export default function HomeV37() {
                     style={{ width: `${Math.min(alertBudget.percent, 100)}%` }}
                   />
                 </div>
-                <Link to="/budget" className="inline-block mt-4 text-sm font-medium text-indigo-600 dark:text-indigo-300">Buka Budget →</Link>
+                <Link to="/budget" className="inline-block mt-4 text-sm font-medium text-indigo-600 dark:text-indigo-300">Buka Budget</Link>
               </>
             ) : (
               <div className="py-7 text-center">
-                <PiggyBank size={28} className="mx-auto text-slate-300 mb-3" />
+                <PiggyBank size={28} className="mx-auto text-slate-300 mb-3" aria-hidden="true" />
                 <p className="text-sm text-slate-500 dark:text-slate-400">
                   {isMonthly ? `Belum ada budget di bulan ${monthName} yang melewati 70%.` : 'Belum ada budget bulan ini yang melewati 70%.'}
                 </p>
@@ -396,16 +422,17 @@ export default function HomeV37() {
           </div>
         </section>
 
-        <section className="grid grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-5">
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4 mb-5">
           {[
-            ['/input','Catat','Income / expense',CircleDollarSign],
-            ['/transfer','Transfer','Antar dompet',ArrowRightLeft],
-            ['/rekap','Laporan','Semua waktu',ReceiptText],
-            ['/wallet','Dompet',`${walletCount} aktif`,WalletCards],
-            ['/budget','Budget','Bulanan',PiggyBank],
-          ].map(([href,title,subtitle,Icon]) => (
-            <Link key={href} to={href} className="liquid-nav rounded-[1.7rem] p-5">
-              <Icon size={18} className="text-indigo-500" />
+            ['/input', 'Catat & Struk', 'Scan QRIS / struk', CircleDollarSign],
+            ['/wrapped', 'Wrapped', 'Kilas balik bulan', BarChart3],
+            ['/transfer', 'Transfer', 'Antar dompet', ArrowRightLeft],
+            ['/rekap', 'Laporan', 'Semua waktu', ReceiptText],
+            ['/wallet', 'Dompet', `${walletCount} aktif`, WalletCards],
+            ['/budget', 'Budget', 'Bulanan', PiggyBank],
+          ].map(([href, title, subtitle, Icon]) => (
+            <Link key={href} to={href} className="liquid-nav rounded-[1.7rem] p-5 hover:bg-white/75 dark:hover:bg-slate-800/70 transition">
+              <Icon size={18} className="text-indigo-500" aria-hidden="true" />
               <p className="text-sm font-semibold mt-4">{title}</p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
             </Link>
@@ -425,10 +452,18 @@ export default function HomeV37() {
             <div className="divide-y divide-white/50 dark:divide-white/10">
               {recent.map((tx) => {
                 const income = tx.categories?.type === 'income';
+                const hasReceipt = Boolean(extractReceiptRef(tx.tags));
                 return (
                   <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-sm font-semibold truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
+                        {hasReceipt && (
+                          <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                            Struk
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                         {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}
                       </p>

@@ -4,6 +4,7 @@ import { ArrowLeft, Home } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { PrivacyProvider, usePrivacy } from './context/PrivacyContext';
 
 import NavbarV3 from './components/NavbarV3';
 import AppErrorBoundary from './components/AppErrorBoundary';
@@ -36,6 +37,7 @@ const NetWorthV36 = lazy(() => import('./pages/NetWorthV36'));
 const MoneyTagsV36 = lazy(() => import('./pages/MoneyTagsV36'));
 const InboxV36 = lazy(() => import('./pages/InboxV36'));
 const FinancialNotesV36 = lazy(() => import('./pages/FinancialNotesV36'));
+const FinancialWrappedV38 = lazy(() => import('./pages/FinancialWrappedV38'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const PLANNING_SUBROUTES = [
@@ -45,6 +47,7 @@ const PLANNING_SUBROUTES = [
   '/calendar',
   '/forecast',
   '/insights',
+  '/wrapped',
   '/inbox',
   '/rules',
   '/tags',
@@ -81,6 +84,47 @@ function PublicOnlyRoute({ children }) {
   return user ? <Navigate to="/" replace /> : children;
 }
 
+function AppRoutes() {
+  // Subscribing here re-renders the active route tree without unmounting when Stealth Mode toggles.
+  usePrivacy();
+
+  return (
+    <Routes>
+      <Route path="/login" element={<PublicOnlyRoute><LoginV3 /></PublicOnlyRoute>} />
+      <Route path="/register" element={<PublicOnlyRoute><LoginV3 /></PublicOnlyRoute>} />
+      <Route path="/forgot-password" element={<PublicOnlyRoute><LoginV3 /></PublicOnlyRoute>} />
+      <Route path="/reset-password" element={<LoginV3 />} />
+
+      <Route path="/" element={<PrivateRoute><HomeV37 /></PrivateRoute>} />
+      <Route path="/forecast" element={<PrivateRoute><ForecastV33 /></PrivateRoute>} />
+      <Route path="/insights" element={<PrivateRoute><SpendingInsightsV36 /></PrivateRoute>} />
+      <Route path="/wrapped" element={<PrivateRoute><FinancialWrappedV38 /></PrivateRoute>} />
+      <Route path="/input" element={<PrivateRoute><InputDataV36 /></PrivateRoute>} />
+      <Route path="/rekap" element={<PrivateRoute><RekapanV37 /></PrivateRoute>} />
+      <Route path="/wallet" element={<PrivateRoute><DompetV35 /></PrivateRoute>} />
+      <Route path="/transfer" element={<PrivateRoute><TransferV35 /></PrivateRoute>} />
+      <Route path="/calendar" element={<PrivateRoute><CalendarV32 /></PrivateRoute>} />
+      <Route path="/recurring" element={<PrivateRoute><RecurringV32 /></PrivateRoute>} />
+      <Route path="/profile" element={<PrivateRoute><ProfileV3 /></PrivateRoute>} />
+      <Route path="/planning" element={<PrivateRoute><PlanningV36 /></PrivateRoute>} />
+      <Route path="/rules" element={<PrivateRoute><AutomationRulesV35 /></PrivateRoute>} />
+      <Route path="/reconcile" element={<PrivateRoute><ReconciliationV35 /></PrivateRoute>} />
+      <Route path="/trash" element={<PrivateRoute><TrashV35 /></PrivateRoute>} />
+      <Route path="/inbox" element={<PrivateRoute><InboxV36 /></PrivateRoute>} />
+      <Route path="/tags" element={<PrivateRoute><MoneyTagsV36 /></PrivateRoute>} />
+      <Route path="/sinking-funds" element={<PrivateRoute><SinkingFundsV36 /></PrivateRoute>} />
+      <Route path="/debts" element={<PrivateRoute><DebtsV36 /></PrivateRoute>} />
+      <Route path="/net-worth" element={<PrivateRoute><NetWorthV36 /></PrivateRoute>} />
+      <Route path="/notes" element={<PrivateRoute><FinancialNotesV36 /></PrivateRoute>} />
+      <Route path="/budget" element={<PrivateRoute><BudgetingV31 /></PrivateRoute>} />
+      <Route path="/subscription" element={<PrivateRoute><SubscriptionsV3 /></PrivateRoute>} />
+      <Route path="/savings" element={<PrivateRoute><SavingsV3 /></PrivateRoute>} />
+      <Route path="/categories" element={<PrivateRoute><CategoriesV3 /></PrivateRoute>} />
+      <Route path="*" element={<PrivateRoute><NotFound /></PrivateRoute>} />
+    </Routes>
+  );
+}
+
 function AppLayout({ children }) {
   const { user } = useAuth();
   const location = useLocation();
@@ -98,13 +142,13 @@ function AppLayout({ children }) {
               to="/planning"
               className="liquid-nav-pill inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
             >
-              <ArrowLeft size={14} /> Kembali ke Planning
+              <ArrowLeft size={14} aria-hidden="true" /> Kembali ke Planning
             </Link>
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
             >
-              <Home size={13} /> Dashboard
+              <Home size={13} aria-hidden="true" /> Dashboard
             </Link>
           </div>
         </div>
@@ -123,65 +167,36 @@ function AppLayout({ children }) {
 export default function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <AppErrorBoundary>
-          <Router>
-            <Toaster
-              position="top-center"
-              reverseOrder={false}
-              toastOptions={{
-                duration: 3200,
-                style: {
-                  borderRadius: '18px',
-                  background: 'rgba(15,23,42,.88)',
-                  color: '#fff',
-                  fontWeight: 500,
-                  fontSize: '13px',
-                  padding: '12px 16px',
-                  backdropFilter: 'blur(18px)',
-                  border: '1px solid rgba(255,255,255,.10)',
-                  boxShadow: '0 18px 50px rgba(15,23,42,.18)',
-                },
-              }}
-            />
+      <PrivacyProvider>
+        <AuthProvider>
+          <AppErrorBoundary>
+            <Router>
+              <Toaster
+                position="top-center"
+                reverseOrder={false}
+                toastOptions={{
+                  duration: 3200,
+                  style: {
+                    borderRadius: '18px',
+                    background: 'rgba(15,23,42,.88)',
+                    color: '#fff',
+                    fontWeight: 500,
+                    fontSize: '13px',
+                    padding: '12px 16px',
+                    backdropFilter: 'blur(18px)',
+                    border: '1px solid rgba(255,255,255,.10)',
+                    boxShadow: '0 18px 50px rgba(15,23,42,.18)',
+                  },
+                }}
+              />
 
-            <AppLayout>
-              <Routes>
-                <Route path="/login" element={<PublicOnlyRoute><LoginV3 /></PublicOnlyRoute>} />
-                <Route path="/register" element={<PublicOnlyRoute><LoginV3 /></PublicOnlyRoute>} />
-                <Route path="/forgot-password" element={<PublicOnlyRoute><LoginV3 /></PublicOnlyRoute>} />
-                <Route path="/reset-password" element={<LoginV3 />} />
-
-                <Route path="/" element={<PrivateRoute><HomeV37 /></PrivateRoute>} />
-                <Route path="/forecast" element={<PrivateRoute><ForecastV33 /></PrivateRoute>} />
-                <Route path="/insights" element={<PrivateRoute><SpendingInsightsV36 /></PrivateRoute>} />
-                <Route path="/input" element={<PrivateRoute><InputDataV36 /></PrivateRoute>} />
-                <Route path="/rekap" element={<PrivateRoute><RekapanV37 /></PrivateRoute>} />
-                <Route path="/wallet" element={<PrivateRoute><DompetV35 /></PrivateRoute>} />
-                <Route path="/transfer" element={<PrivateRoute><TransferV35 /></PrivateRoute>} />
-                <Route path="/calendar" element={<PrivateRoute><CalendarV32 /></PrivateRoute>} />
-                <Route path="/recurring" element={<PrivateRoute><RecurringV32 /></PrivateRoute>} />
-                <Route path="/profile" element={<PrivateRoute><ProfileV3 /></PrivateRoute>} />
-                <Route path="/planning" element={<PrivateRoute><PlanningV36 /></PrivateRoute>} />
-                <Route path="/rules" element={<PrivateRoute><AutomationRulesV35 /></PrivateRoute>} />
-                <Route path="/reconcile" element={<PrivateRoute><ReconciliationV35 /></PrivateRoute>} />
-                <Route path="/trash" element={<PrivateRoute><TrashV35 /></PrivateRoute>} />
-                <Route path="/inbox" element={<PrivateRoute><InboxV36 /></PrivateRoute>} />
-                <Route path="/tags" element={<PrivateRoute><MoneyTagsV36 /></PrivateRoute>} />
-                <Route path="/sinking-funds" element={<PrivateRoute><SinkingFundsV36 /></PrivateRoute>} />
-                <Route path="/debts" element={<PrivateRoute><DebtsV36 /></PrivateRoute>} />
-                <Route path="/net-worth" element={<PrivateRoute><NetWorthV36 /></PrivateRoute>} />
-                <Route path="/notes" element={<PrivateRoute><FinancialNotesV36 /></PrivateRoute>} />
-                <Route path="/budget" element={<PrivateRoute><BudgetingV31 /></PrivateRoute>} />
-                <Route path="/subscription" element={<PrivateRoute><SubscriptionsV3 /></PrivateRoute>} />
-                <Route path="/savings" element={<PrivateRoute><SavingsV3 /></PrivateRoute>} />
-                <Route path="/categories" element={<PrivateRoute><CategoriesV3 /></PrivateRoute>} />
-                <Route path="*" element={<PrivateRoute><NotFound /></PrivateRoute>} />
-              </Routes>
-            </AppLayout>
-          </Router>
-        </AppErrorBoundary>
-      </AuthProvider>
+              <AppLayout>
+                <AppRoutes />
+              </AppLayout>
+            </Router>
+          </AppErrorBoundary>
+        </AuthProvider>
+      </PrivacyProvider>
     </ThemeProvider>
   );
 }

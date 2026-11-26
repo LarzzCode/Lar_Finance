@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -9,6 +9,7 @@ import {
   Baby,
   Briefcase,
   CalendarDays,
+  Camera,
   Car,
   Check,
   Coffee,
@@ -23,33 +24,39 @@ import {
   Home,
   LayoutGrid,
   ListChecks,
+  Maximize2,
   MinusCircle,
   Music,
   NotebookPen,
   Plane,
   PlusCircle,
+  ReceiptText,
   Scissors,
   ShoppingCart,
   Smartphone,
-  Sparkles,
   SplitSquareHorizontal,
   Tags,
+  Trash2,
   Users,
   Utensils,
   Wallet,
   WalletCards,
+  WandSparkles,
   Wifi,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { usePrivacy } from '../context/PrivacyContext';
 import {
   calculateWalletBalances,
   fetchAllUserRows,
   findMatchingRule,
   loadAccessibleCategories,
   rupiah,
+  withReceiptTag,
 } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
+import NativeModalDialog from '../components/NativeModalDialog';
 
 const ICON_MAP = {
   Utensils,
@@ -59,7 +66,7 @@ const ICON_MAP = {
   Users,
   HeartHandshake,
   ShoppingCart,
-  Sparkles,
+  Sparkles: WandSparkles,
   Car,
   LayoutGrid,
   Briefcase,
@@ -78,10 +85,10 @@ const ICON_MAP = {
 
 const DynamicIcon = ({ name, size = 20 }) => {
   const Icon = ICON_MAP[name] || HelpCircle;
-  return <Icon size={size} />;
+  return <Icon size={size} aria-hidden="true" />;
 };
 
-const newSplitRow = () => ({ category_id: '', amount: '' });
+const newSplitRow = () => ({ category_id: '', amount: '', label: '' });
 
 const parseTags = (value) =>
   [...new Set(
@@ -94,6 +101,7 @@ const parseTags = (value) =>
 
 export default function InputDataV36() {
   const { user } = useAuth();
+  usePrivacy();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
@@ -114,11 +122,17 @@ export default function InputDataV36() {
   const [splitMode, setSplitMode] = useState(false);
   const [splits, setSplits] = useState([newSplitRow(), newSplitRow()]);
 
-  const loadData = async (preserveCategory = false) => {
+  const [scanningReceipt, setScanningReceipt] = useState(false);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [receiptData, setReceiptData] = useState(null);
+  const [receiptZoomOpen, setReceiptZoomOpen] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const loadData = async (preserveCategory = false, overrideType = type) => {
     if (!user) return;
     setDataLoading(true);
     const [categoryRes, walletRes, txRes, transferRes, adjustmentRes, ruleRes] = await Promise.all([
-      loadAccessibleCategories(supabase, user.id, type),
+      loadAccessibleCategories(supabase, user.id, overrideType),
       supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at'),
       fetchAllUserRows(() =>
         supabase
@@ -194,11 +208,18 @@ export default function InputDataV36() {
   useEffect(() => { loadData(); }, [user, type]);
 
   useEffect(() => {
+    return () => {
+      if (receiptData?.previewUrl) {
+        URL.revokeObjectURL(receiptData.previewUrl);
+      }
+    };
+  }, [receiptData?.previewUrl]);
+
+  useEffect(() => {
     if (splitMode || categoryManual || dataLoading) return;
     const rule = findMatchingRule(rules, { type, description });
     if (!rule) {
       setMatchedRule(null);
-      setSelectedCategory('');
       return;
     }
 
@@ -247,6 +268,135 @@ export default function InputDataV36() {
     && !dataLoading
     && (splitMode ? splitsValid : Boolean(selectedCategory));
 
+  const handleReceiptFile = useCallback(async (file) => {
+    if (!file) return;
+    setScanningReceipt(true);
+    setScanProgress(8);
+
+    try {
+      const { scanReceiptFile } = await import('../lib/receiptScannerV38');
+      const result = await scanReceiptFile(
+        file,
+        {
+          wallets,
+          categories: sortedCategories,
+          rules,
+          fallbackDate: date,
+        },
+        (progress) => {
+          setScanProgress(Math.max(12, Math.round(progress * 100)));
+        },
+      );
+
+      setReceiptData((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return result;
+      });
+
+      if (result.ocrError) {
+        toast('Foto struk terlampir. Teks belum terbaca otomatis, silakan isi nominal di form.', {
+          duration: 3200,
+        });
+        return;
+      }
+
+      const parsed = result.parsed;
+      if (parsed) {
+        if (parsed.type && parsed.type !== type) {
+          setType(parsed.type);
+        }
+        if (parsed.amount > 0) {
+          setAmount(String(parsed.amount));
+        }
+        if (parsed.date) {
+          setDate(parsed.date);
+        }
+        if (parsed.merchant) {
+          setDescription(parsed.merchant);
+        }
+        if (parsed.matchedWalletId) {
+          setSelectedWallet(parsed.matchedWalletId);
+        }
+        if (parsed.suggestedCategoryId && !splitMode && parsed.type === type) {
+          setSelectedCategory(parsed.suggestedCategoryId);
+          setCategoryManual(true);
+        }
+
+        if (parsed.amount > 0) {
+          toast.success(
+            `Struk terbaca · ${parsed.merchant ? `${parsed.merchant} · ` : ''}${rupiah(parsed.amount)}`
+          );
+        } else {
+          toast('Struk terlampir, namun total nominal perlu dicek manual.');
+        }
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Gagal memproses foto struk');
+    } finally {
+      setScanningReceipt(false);
+      setScanProgress(0);
+    }
+  }, [wallets, sortedCategories, rules, date, type, splitMode]);
+
+  useEffect(() => {
+    const onPaste = (event) => {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            event.preventDefault();
+            handleReceiptFile(blob);
+            break;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [handleReceiptFile]);
+
+  const applyReceiptSplitItems = () => {
+    const items = receiptData?.parsed?.items || [];
+    if (items.length < 2) return;
+
+    const fallbackCatId = String(sortedCategories[0]?.id || '');
+    const mappedRows = items.map((item) => ({
+      category_id: String(item.category_id || fallbackCatId),
+      amount: String(item.amount),
+      label: item.name,
+    }));
+
+    const itemsTotal = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const targetTotal = numericAmount > 0 ? numericAmount : itemsTotal;
+
+    if (numericAmount === 0 && itemsTotal > 0) {
+      setAmount(String(itemsTotal));
+    } else if (targetTotal > itemsTotal) {
+      mappedRows.push({
+        category_id: fallbackCatId,
+        amount: String(targetTotal - itemsTotal),
+        label: 'Pajak / biaya lainnya',
+      });
+    } else if (targetTotal < itemsTotal && mappedRows.length > 0) {
+      // Scale last row or update total so split validation succeeds cleanly.
+      setAmount(String(itemsTotal));
+    }
+
+    setSplitMode(true);
+    setSplits(mappedRows);
+    toast.success(`${mappedRows.length} baris item struk dimasukkan ke Split Transaction`);
+  };
+
+  const clearReceipt = () => {
+    if (receiptData?.previewUrl) {
+      URL.revokeObjectURL(receiptData.previewUrl);
+    }
+    setReceiptData(null);
+  };
+
   const changeType = (nextType) => {
     setType(nextType);
     setCategoryManual(false);
@@ -277,6 +427,14 @@ export default function InputDataV36() {
     setSplits((current) => current.length <= 2 ? current : current.filter((_, rowIndex) => rowIndex !== index));
   };
 
+  const resetFormFields = () => {
+    setAmount('');
+    setDescription('');
+    setTagsText('');
+    setSplits([newSplitRow(), newSplitRow()]);
+    clearReceipt();
+  };
+
   const saveTransaction = async (keepOpen = false) => {
     const wallet = wallets.find((item) => String(item.id) === String(selectedWallet));
 
@@ -287,6 +445,17 @@ export default function InputDataV36() {
 
     setLoading(true);
 
+    let receiptRef = '';
+    if (receiptData?.compressedBlob) {
+      try {
+        const { saveReceiptAttachment } = await import('../lib/receiptScannerV38');
+        receiptRef = await saveReceiptAttachment(supabase, user.id, receiptData.compressedBlob);
+      } catch {
+        // Proceed without blocking transaction save if storage & IndexedDB are both unavailable.
+      }
+    }
+
+    const finalTags = withReceiptTag(parseTags(tagsText), receiptRef);
     let rowsToInsert = [];
 
     if (splitMode) {
@@ -296,17 +465,21 @@ export default function InputDataV36() {
       }
 
       const splitGroupId = crypto.randomUUID();
-      rowsToInsert = splits.map((row) => ({
-        user_id: user.id,
-        amount: Number(row.amount),
-        transaction_date: date,
-        description: description.trim() || 'Split transaction',
-        category_id: Number(row.category_id),
-        wallet_id: wallet.id,
-        payment_method: wallet.name || 'Manual',
-        split_group_id: splitGroupId,
-        tags: parseTags(tagsText),
-      }));
+      rowsToInsert = splits.map((row) => {
+        const baseDesc = description.trim() || 'Split transaction';
+        const rowDesc = row.label ? `${baseDesc} · ${row.label}` : baseDesc;
+        return {
+          user_id: user.id,
+          amount: Number(row.amount),
+          transaction_date: date,
+          description: rowDesc.slice(0, 180),
+          category_id: Number(row.category_id),
+          wallet_id: wallet.id,
+          payment_method: wallet.name || 'Manual',
+          split_group_id: splitGroupId,
+          tags: finalTags,
+        };
+      });
     } else {
       const category = categories.find((item) => String(item.id) === String(selectedCategory));
       if (!category || category.type !== type) {
@@ -322,7 +495,7 @@ export default function InputDataV36() {
         category_id: category.id,
         wallet_id: wallet.id,
         payment_method: wallet.name || 'Manual',
-        tags: parseTags(tagsText),
+        tags: finalTags,
       }];
     }
 
@@ -331,10 +504,7 @@ export default function InputDataV36() {
       setLoading(false);
       toast.success('Offline · Disimpan ke antrean lokal & akan disinkronkan otomatis');
       if (keepOpen) {
-        setAmount('');
-        setDescription('');
-        setTagsText('');
-        setSplits([newSplitRow(), newSplitRow()]);
+        resetFormFields();
         setTimeout(() => document.getElementById('transaction-amount')?.focus(), 50);
       } else {
         navigate('/');
@@ -356,10 +526,7 @@ export default function InputDataV36() {
         enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
         toast.success('Koneksi terputus · Disimpan ke antrean lokal & disinkronkan saat online');
         if (keepOpen) {
-          setAmount('');
-          setDescription('');
-          setTagsText('');
-          setSplits([newSplitRow(), newSplitRow()]);
+          resetFormFields();
         } else {
           navigate('/');
         }
@@ -370,10 +537,7 @@ export default function InputDataV36() {
 
     if (keepOpen) {
       toast.success('Tersimpan · Silakan catat transaksi berikutnya');
-      setAmount('');
-      setDescription('');
-      setTagsText('');
-      setSplits([newSplitRow(), newSplitRow()]);
+      resetFormFields();
       loadData(true);
       setTimeout(() => {
         document.getElementById('transaction-amount')?.focus();
@@ -401,20 +565,157 @@ export default function InputDataV36() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <header className="mb-7 md:mb-9 max-w-3xl">
           <button
+            type="button"
             onClick={() => navigate('/')}
-            className="inline-flex items-center gap-2 text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-white mb-4"
+            className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white mb-4"
           >
-            <ArrowLeft size={15} /> Kembali
+            <ArrowLeft size={15} aria-hidden="true" /> Kembali
           </button>
-          <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-400 mb-2">Lar Finance V3.6</p>
           <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Catat arus kas</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-            Auto-category, split transaction, money tags, dan opsi simpan beruntun tanpa keluar halaman.
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
+            Scan foto struk belanja atau bukti QRIS/transfer, pecah multi-kategori, dan lampirkan foto bukti transaksi.
           </p>
         </header>
 
         <div className="grid lg:grid-cols-[1.3fr_.7fr] gap-6 lg:gap-8 items-start">
           <form onSubmit={submit} className="space-y-5">
+            <section
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragActive(false);
+                const droppedFile = event.dataTransfer?.files?.[0];
+                if (droppedFile) handleReceiptFile(droppedFile);
+              }}
+              className={`liquid-nav rounded-[2.2rem] p-5 md:p-6 border transition ${
+                dragActive
+                  ? 'border-indigo-500 bg-indigo-500/[.06]'
+                  : 'border-white/70 dark:border-white/10'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                    <ReceiptText size={20} aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold">
+                      Scan struk belanja atau bukti QRIS
+                    </h2>
+                    <p id="receipt-upload-hint" className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                      Pilih foto, tarik gambar ke kotak ini, atau tekan <kbd className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[11px] font-semibold">Ctrl+V</kbd> untuk membaca nominal, merchant, dan daftar item otomatis.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="shrink-0">
+                  <input
+                    id="receipt-file-input"
+                    name="receiptFile"
+                    type="file"
+                    accept="image/*"
+                    aria-describedby="receipt-upload-hint"
+                    disabled={scanningReceipt}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) handleReceiptFile(file);
+                      event.target.value = '';
+                    }}
+                    className="visually-hidden"
+                  />
+                  <label
+                    htmlFor="receipt-file-input"
+                    className={`min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-semibold inline-flex items-center gap-2 transition ${
+                      scanningReceipt
+                        ? 'opacity-60 cursor-not-allowed liquid-nav-pill'
+                        : 'liquid-primary text-white'
+                    }`}
+                  >
+                    <Camera size={15} aria-hidden="true" />
+                    <span>{scanningReceipt ? 'Membaca struk…' : receiptData ? 'Ganti foto struk' : 'Pilih foto / kamera'}</span>
+                  </label>
+                </div>
+              </div>
+
+              {scanningReceipt && (
+                <div className="mt-4 pt-4 border-t border-slate-200/70 dark:border-white/10">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+                    <span>Mengekstrak nominal, tanggal, dan daftar belanja…</span>
+                    <span>{scanProgress}%</span>
+                  </div>
+                  <progress
+                    value={scanProgress}
+                    max={100}
+                    className="w-full h-2 rounded-full overflow-hidden accent-indigo-600"
+                  />
+                </div>
+              )}
+
+              {receiptData && !scanningReceipt && (
+                <div className="mt-4 pt-4 border-t border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setReceiptZoomOpen(true)}
+                      aria-label="Perbesar foto struk"
+                      className="relative w-16 h-16 rounded-2xl overflow-hidden border border-slate-300/70 dark:border-white/15 shrink-0 group"
+                    >
+                      <img
+                        src={receiptData.previewUrl}
+                        alt="Pratinjau lampiran struk"
+                        width={receiptData.width}
+                        height={receiptData.height}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                        <Maximize2 size={14} aria-hidden="true" />
+                      </span>
+                    </button>
+
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                        Lampiran bukti siap disimpan (WebP terkompresi)
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+                        {receiptData.parsed?.merchant
+                          ? `Merchant: ${receiptData.parsed.merchant}`
+                          : 'Merchant dapat dilengkapi di kolom catatan'}
+                        {receiptData.parsed?.items?.length >= 2
+                          ? ` · ${receiptData.parsed.items.length} baris item terdeteksi`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {receiptData.parsed?.items?.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={applyReceiptSplitItems}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <SplitSquareHorizontal size={14} aria-hidden="true" />
+                        Pecah {receiptData.parsed.items.length} item ke Split
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={clearReceipt}
+                      aria-label="Hapus lampiran struk"
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      Hapus
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+
             <section className="liquid-nav rounded-[2.3rem] p-5 md:p-6">
               <div className="grid grid-cols-2 gap-2 p-1.5 rounded-[1.35rem] bg-white/35 dark:bg-white/[.03] border border-white/60 dark:border-white/10">
                 {[
@@ -425,23 +726,24 @@ export default function InputDataV36() {
                     key={key}
                     type="button"
                     onClick={() => changeType(key)}
-                    className={`py-3.5 px-4 rounded-2xl text-xs font-medium flex items-center justify-center gap-2 ${
-                      type === key ? 'liquid-nav-pill text-slate-900 dark:text-white' : 'text-slate-400'
+                    className={`min-h-[44px] py-3 px-4 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 ${
+                      type === key ? 'liquid-nav-pill text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    <Icon size={15} /> {label}
+                    <Icon size={15} aria-hidden="true" /> {label}
                   </button>
                 ))}
               </div>
 
               <div className="pt-9 pb-5 text-center">
-                <label htmlFor="transaction-amount" className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-400 block mb-3">
+                <label htmlFor="transaction-amount" className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 block mb-3">
                   Nominal transaksi
                 </label>
                 <div className="flex items-baseline justify-center gap-2">
-                  <span className="text-lg text-slate-300">Rp</span>
+                  <span className="text-lg text-slate-400">Rp</span>
                   <input
                     id="transaction-amount"
+                    name="amount"
                     autoFocus
                     inputMode="numeric"
                     value={formattedAmount}
@@ -457,23 +759,27 @@ export default function InputDataV36() {
 
             <section className="liquid-nav rounded-[2.3rem] p-6 md:p-8 space-y-7">
               <div className="grid sm:grid-cols-2 gap-5">
-                <label>
-                  <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                    <CalendarDays size={14} /> Tanggal
-                  </span>
+                <div>
+                  <label htmlFor="tx-date" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    <CalendarDays size={14} aria-hidden="true" /> Tanggal
+                  </label>
                   <input
+                    id="tx-date"
+                    name="transactionDate"
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     className="w-full mt-2 rounded-2xl px-4 py-3.5 font-medium text-sm outline-none"
                   />
-                </label>
+                </div>
 
-                <label>
-                  <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                    <WalletCards size={14} /> Sumber dana
-                  </span>
+                <div>
+                  <label htmlFor="tx-wallet" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    <WalletCards size={14} aria-hidden="true" /> Sumber dana
+                  </label>
                   <select
+                    id="tx-wallet"
+                    name="walletId"
                     value={selectedWallet}
                     onChange={(e) => setSelectedWallet(e.target.value)}
                     className="w-full mt-2 rounded-2xl px-4 py-3.5 font-medium text-sm outline-none"
@@ -484,42 +790,49 @@ export default function InputDataV36() {
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
               </div>
 
-              <label className="block">
-                <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                  <NotebookPen size={14} /> Catatan / merchant
-                </span>
+              <div>
+                <label htmlFor="tx-description" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                  <NotebookPen size={14} aria-hidden="true" /> Catatan / merchant
+                </label>
                 <textarea
+                  id="tx-description"
+                  name="description"
                   rows={3}
                   maxLength={180}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Contoh: Pertamina, Indomaret, makan siang..."
-                  className="w-full mt-2 resize-none rounded-2xl px-4 py-4 font-medium text-sm outline-none"
+                  className="w-full mt-2 rounded-2xl px-4 py-4 font-medium text-sm outline-none"
                 />
-              </label>
+              </div>
 
-              <label className="block">
-                <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                  <Hash size={14} /> Money tags · opsional
-                </span>
+              <div>
+                <label htmlFor="tx-tags" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                  <Hash size={14} aria-hidden="true" /> Money tags · opsional
+                </label>
                 <input
+                  id="tx-tags"
+                  name="tags"
                   value={tagsText}
                   onChange={(e) => setTagsText(e.target.value)}
+                  aria-describedby="tx-tags-hint"
                   placeholder="kuliah, motor, liburanBandung"
                   className="w-full mt-2 rounded-2xl px-4 py-4 font-medium text-sm outline-none"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Pisahkan dengan koma. Contoh: motor, mudik</p>
-              </label>
+                <p id="tx-tags-hint" className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Pisahkan dengan koma. Contoh: motor, mudik
+                </p>
+              </div>
 
               {!splitMode && matchedRule && (
-                <div className="rounded-2xl bg-indigo-500/[.07] border border-indigo-500/10 p-4 flex gap-3">
-                  <Sparkles size={17} className="text-indigo-500 shrink-0 mt-0.5" />
+                <div className="rounded-2xl bg-indigo-500/[.07] border border-indigo-500/15 p-4 flex gap-3">
+                  <WandSparkles size={17} className="text-indigo-500 shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Auto-category aktif</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">Auto-category aktif</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                       Rule “{matchedRule.name || matchedRule.match_value}” memilih {selectedCategoryData?.name || 'kategori'}.
                       Kamu tetap bisa menggantinya manual.
                     </p>
@@ -530,18 +843,21 @@ export default function InputDataV36() {
               <div className="rounded-[1.7rem] bg-white/30 dark:bg-white/[.025] border border-white/60 dark:border-white/10 p-4 flex items-center justify-between gap-4">
                 <div className="flex gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
-                    <SplitSquareHorizontal size={17} />
+                    <SplitSquareHorizontal size={17} aria-hidden="true" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium">Split transaction</p>
-                    <p className="text-[11px] text-slate-400 mt-1">Satu pembayaran bisa dibagi ke beberapa kategori.</p>
+                    <p className="text-sm font-semibold">Split transaction</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Satu pembayaran bisa dibagi ke beberapa kategori sekaligus.
+                    </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={toggleSplit}
-                  className={`w-12 h-7 rounded-full p-1 transition ${
-                    splitMode ? 'bg-indigo-500' : 'bg-slate-200 dark:bg-white/10'
+                  aria-label="Aktifkan split transaction"
+                  className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${
+                    splitMode ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-white/15'
                   }`}
                   aria-pressed={splitMode}
                 >
@@ -552,13 +868,13 @@ export default function InputDataV36() {
               {splitMode ? (
                 <div>
                   <div className="flex items-center justify-between gap-3 mb-3">
-                    <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                      <ListChecks size={14} /> Pecahan kategori
+                    <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                      <ListChecks size={14} aria-hidden="true" /> Pecahan kategori
                     </span>
                     <button
                       type="button"
                       onClick={() => setSplits((current) => [...current, newSplitRow()])}
-                      className="text-xs font-medium text-indigo-600 dark:text-indigo-300"
+                      className="min-h-[36px] px-2 text-xs font-semibold text-indigo-600 dark:text-indigo-300"
                     >
                       + Tambah baris
                     </button>
@@ -566,61 +882,70 @@ export default function InputDataV36() {
 
                   <div className="space-y-3">
                     {splits.map((row, index) => (
-                      <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_132px_auto] gap-2 items-center">
-                        <select
-                          value={row.category_id}
-                          onChange={(e) => updateSplit(index, { category_id: e.target.value })}
-                          className="col-span-2 sm:col-span-1 min-w-0 w-full rounded-2xl px-3 py-3 text-sm font-medium outline-none"
-                        >
-                          <option value="">Pilih kategori</option>
-                          {sortedCategories.map((category) => (
-                            <option key={category.id} value={category.id}>{category.name}</option>
-                          ))}
-                        </select>
-                        <input
-                          inputMode="numeric"
-                          value={row.amount}
-                          onChange={(e) => updateSplit(index, { amount: e.target.value.replace(/\D/g, '') })}
-                          placeholder="Nominal"
-                          className="min-w-0 rounded-2xl px-3 py-3 text-sm font-medium outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removeSplit(index)}
-                          disabled={splits.length <= 2}
-                          className="w-10 h-10 rounded-xl text-slate-400 disabled:opacity-20"
-                          aria-label="Hapus pecahan"
-                        >
-                          <MinusCircle size={17} />
-                        </button>
+                      <div key={index} className="rounded-2xl bg-white/35 dark:bg-white/[.02] p-3 border border-slate-200/70 dark:border-white/10 space-y-2">
+                        {row.label && (
+                          <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+                            Item struk: {row.label}
+                          </p>
+                        )}
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_140px_auto] gap-2 items-center">
+                          <select
+                            aria-label={`Kategori pecahan ${index + 1}`}
+                            value={row.category_id}
+                            onChange={(e) => updateSplit(index, { category_id: e.target.value })}
+                            className="col-span-2 sm:col-span-1 min-w-0 w-full rounded-2xl px-3 py-3 text-sm font-medium outline-none"
+                          >
+                            <option value="">Pilih kategori</option>
+                            {sortedCategories.map((category) => (
+                              <option key={category.id} value={category.id}>{category.name}</option>
+                            ))}
+                          </select>
+                          <input
+                            aria-label={`Nominal pecahan ${index + 1}`}
+                            inputMode="numeric"
+                            value={row.amount}
+                            onChange={(e) => updateSplit(index, { amount: e.target.value.replace(/\D/g, '') })}
+                            placeholder="Nominal"
+                            className="min-w-0 rounded-2xl px-3 py-3 text-sm font-medium outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeSplit(index)}
+                            disabled={splits.length <= 2}
+                            className="w-11 h-11 rounded-xl text-slate-500 hover:text-rose-500 disabled:opacity-25 inline-flex items-center justify-center"
+                            aria-label={`Hapus pecahan ${index + 1}`}
+                          >
+                            <MinusCircle size={17} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
 
-                  <div className={`mt-4 rounded-2xl p-4 text-xs ${
+                  <div className={`mt-4 rounded-2xl p-4 text-xs font-medium ${
                     splitDifference === 0 && numericAmount > 0
-                      ? 'bg-emerald-500/[.07] text-emerald-700 dark:text-emerald-300'
-                      : 'bg-amber-500/[.08] text-amber-700 dark:text-amber-300'
+                      ? 'bg-emerald-500/[.09] text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-500/[.09] text-amber-800 dark:text-amber-300'
                   }`}>
                     Total pecahan {rupiah(splitSum)}
                     {numericAmount > 0 && (
-                      <span> · {splitDifference === 0 ? 'sudah pas' : `selisih ${rupiah(Math.abs(splitDifference))}`}</span>
+                      <span> · {splitDifference === 0 ? 'sudah pas dengan total nominal' : `selisih ${rupiah(Math.abs(splitDifference))}`}</span>
                     )}
                   </div>
                 </div>
               ) : (
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                      <Tags size={14} /> Kategori
+                    <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                      <Tags size={14} aria-hidden="true" /> Kategori
                     </span>
                     <div className="flex items-center gap-3">
-                      <Link to="/rules" className="text-[10px] text-indigo-600 dark:text-indigo-300">Atur rule</Link>
+                      <Link to="/rules" className="text-xs font-medium text-indigo-600 dark:text-indigo-300">Atur rule</Link>
                       {sortedCategories.length > 6 && (
                         <button
                           type="button"
                           onClick={() => setShowAll((value) => !value)}
-                          className="text-[10px] text-slate-400"
+                          className="text-xs font-medium text-slate-500 dark:text-slate-400"
                         >
                           {showAll ? 'Ringkas' : 'Lihat semua'}
                         </button>
@@ -629,7 +954,7 @@ export default function InputDataV36() {
                   </div>
 
                   {dataLoading ? (
-                    <div className="p-6 text-center text-sm text-slate-400">Memuat kategori…</div>
+                    <div className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">Memuat daftar kategori…</div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {visibleCategories.map((category) => {
@@ -643,25 +968,27 @@ export default function InputDataV36() {
                               setCategoryManual(true);
                               setMatchedRule(null);
                             }}
-                            className={`p-4 rounded-2xl border text-left ${
+                            className={`p-4 rounded-2xl border text-left transition ${
                               active
                                 ? type === 'expense'
-                                  ? 'border-rose-300/40 bg-rose-500/[.08]'
-                                  : 'border-emerald-300/40 bg-emerald-500/[.08]'
-                                : 'border-white/60 dark:border-white/10 bg-white/[.32] dark:bg-white/[.025]'
+                                  ? 'border-rose-400/60 bg-rose-500/[.09]'
+                                  : 'border-emerald-400/60 bg-emerald-500/[.09]'
+                                : 'border-white/60 dark:border-white/10 bg-white/[.38] dark:bg-white/[.025]'
                             }`}
                           >
                             <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${
                               active
                                 ? type === 'expense'
-                                  ? 'bg-rose-500/10 text-rose-500'
-                                  : 'bg-emerald-500/10 text-emerald-600'
-                                : 'bg-slate-500/[.08] text-slate-500'
+                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                  : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                : 'bg-slate-500/[.08] text-slate-600 dark:text-slate-300'
                             }`}>
                               <DynamicIcon name={category.icon} size={18} />
                             </div>
-                            <p className="font-medium text-sm truncate">{category.name}</p>
-                            <p className="text-[10px] text-slate-400 mt-1">Dipakai {frequencies[category.id] || 0}× sepanjang histori</p>
+                            <p className="font-semibold text-sm truncate">{category.name}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                              Dipakai {frequencies[category.id] || 0}x
+                            </p>
                           </button>
                         );
                       })}
@@ -675,20 +1002,20 @@ export default function InputDataV36() {
                   type="button"
                   disabled={!canSubmit}
                   onClick={() => saveTransaction(true)}
-                  className="liquid-nav-pill rounded-2xl py-4 px-4 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-white/10 transition disabled:opacity-40 inline-flex items-center justify-center gap-2"
+                  className="min-h-[48px] liquid-nav-pill rounded-2xl py-3.5 px-4 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-white/10 transition disabled:opacity-40 inline-flex items-center justify-center gap-2"
                 >
-                  <PlusCircle size={16} />
+                  <PlusCircle size={16} aria-hidden="true" />
                   {loading ? 'Menyimpan…' : 'Simpan & Catat Lagi'}
                 </button>
 
                 <button
                   type="submit"
                   disabled={!canSubmit}
-                  className={`rounded-2xl py-4 px-4 text-xs sm:text-sm font-semibold text-white disabled:opacity-40 inline-flex items-center justify-center gap-2 ${
-                    type === 'expense' ? 'bg-rose-500' : 'bg-emerald-500'
+                  className={`min-h-[48px] rounded-2xl py-3.5 px-4 text-xs sm:text-sm font-semibold text-white disabled:opacity-40 inline-flex items-center justify-center gap-2 ${
+                    type === 'expense' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-700 hover:bg-emerald-800'
                   }`}
                 >
-                  <Check size={16} />
+                  <Check size={16} aria-hidden="true" />
                   {loading
                     ? 'Menyimpan…'
                     : splitMode
@@ -701,8 +1028,8 @@ export default function InputDataV36() {
 
           <aside className="lg:sticky lg:top-28 space-y-4">
             <section className="liquid-nav rounded-[2.2rem] p-6 md:p-7">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-400">Preview transaksi</p>
-              <p className={`text-3xl font-semibold mt-2 ${
+              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Preview transaksi</p>
+              <p className={`lf-money text-3xl font-semibold mt-2 ${
                 numericAmount === 0
                   ? 'text-slate-400'
                   : type === 'expense'
@@ -714,30 +1041,34 @@ export default function InputDataV36() {
 
               <div className="mt-5 space-y-3 text-sm">
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-400">Mode</span>
+                  <span className="text-slate-500 dark:text-slate-400">Mode</span>
                   <span className="font-medium">{splitMode ? `Split ${splits.length} kategori` : 'Satu kategori'}</span>
                 </div>
                 {!splitMode && (
                   <div className="flex justify-between gap-3">
-                    <span className="text-slate-400">Kategori</span>
+                    <span className="text-slate-500 dark:text-slate-400">Kategori</span>
                     <span className="font-medium">{selectedCategoryData?.name || 'Belum dipilih'}</span>
                   </div>
                 )}
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-400">Dompet</span>
+                  <span className="text-slate-500 dark:text-slate-400">Dompet</span>
                   <span className="font-medium">{selectedWalletData?.name || 'Belum dipilih'}</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-400">Saldo saat ini</span>
-                  <span className="font-medium">{selectedWalletData ? rupiah(selectedWalletData.current_balance) : '-'}</span>
+                  <span className="text-slate-500 dark:text-slate-400">Bukti struk</span>
+                  <span className="font-medium">{receiptData ? 'Terlampir' : 'Tidak ada'}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Saldo saat ini</span>
+                  <span className="lf-money font-medium">{selectedWalletData ? rupiah(selectedWalletData.current_balance) : '-'}</span>
                 </div>
               </div>
             </section>
 
             {selectedWalletData && numericAmount > 0 && (
               <section className="liquid-nav rounded-[1.8rem] p-5">
-                <p className="text-[10px] uppercase tracking-[0.14em] text-slate-400">Estimasi setelah transaksi</p>
-                <p className={`text-2xl font-semibold mt-2 ${
+                <p className="text-[10px] uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Estimasi setelah transaksi</p>
+                <p className={`lf-money text-2xl font-semibold mt-2 ${
                   selectedWalletData.current_balance + (type === 'income' ? numericAmount : -numericAmount) < 0
                     ? 'text-rose-500'
                     : ''
@@ -749,6 +1080,24 @@ export default function InputDataV36() {
           </aside>
         </div>
       </div>
+
+      <NativeModalDialog
+        open={receiptZoomOpen}
+        onClose={() => setReceiptZoomOpen(false)}
+        eyebrow="Lampiran transaksi"
+        title={receiptData?.parsed?.merchant || 'Foto struk / bukti transaksi'}
+        maxWidthClass="max-w-lg"
+      >
+        {receiptData?.previewUrl && (
+          <img
+            src={receiptData.previewUrl}
+            alt="Foto struk transaksi ukuran penuh"
+            width={receiptData.width}
+            height={receiptData.height}
+            className="w-full h-auto rounded-2xl border border-slate-200/60 dark:border-white/10"
+          />
+        )}
+      </NativeModalDialog>
     </main>
   );
 }

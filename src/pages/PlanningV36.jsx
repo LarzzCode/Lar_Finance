@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
+  BarChart3,
   BookOpenText,
   CalendarClock,
   CalendarDays,
@@ -43,6 +44,7 @@ const sections = [
       { title: 'Kalender Cashflow', description: 'Lihat transaksi, transfer, dan jadwal berdasarkan tanggal.', path: '/calendar', icon: CalendarDays, tone: 'violet' },
       { title: 'Financial Forecast', description: 'Lihat proyeksi akhir bulan, safe-to-spend, dan future cashflow.', path: '/forecast', icon: TrendingUp, tone: 'emerald' },
       { title: 'Spending Insights', description: 'Bandingkan pengeluaran bulan berjalan dengan periode tanggal yang sama pada 6 bulan sebelumnya.', path: '/insights', icon: SearchCheck, tone: 'orange' },
+      { title: 'Financial Wrapped', description: 'Kilas balik arus kas, hari terboros, merchant favorit, dan kartu ringkasan siap unduh.', path: '/wrapped', icon: BarChart3, tone: 'indigo' },
     ],
   },
   {

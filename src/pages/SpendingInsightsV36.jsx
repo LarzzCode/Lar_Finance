@@ -44,10 +44,16 @@ export default function SpendingInsightsV36() {
   return (
     <main className="min-h-screen pb-32 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
       <div className="max-w-6xl mx-auto px-4 md:px-8">
-        <header className="mb-8">
-          <p className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-400">Intelligence / Spending</p>
-          <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em] mt-1">Spending anomaly detection</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-3xl leading-relaxed">Lar Finance membaca pengeluaran sejak tanggal 1 bulan ini sampai hari ini, lalu membandingkannya dengan rentang tanggal yang sama pada 6 bulan sebelumnya. Median dipakai sebagai baseline agar satu bulan ekstrem tidak mendistorsi pola normal.</p>
+        <header className="mb-8 flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.16em] font-medium text-slate-400">Intelligence / Spending</p>
+            <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em] mt-1">Spending anomaly detection</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-3xl leading-relaxed">Lar Finance membaca pengeluaran sejak tanggal 1 bulan ini sampai hari ini, lalu membandingkannya dengan rentang tanggal yang sama pada 6 bulan sebelumnya. Median dipakai sebagai baseline agar satu bulan ekstrem tidak mendistorsi pola normal.</p>
+          </div>
+          <Link to="/wrapped" className="min-h-[44px] self-start md:self-auto px-4 py-2.5 rounded-2xl liquid-primary text-white text-xs font-semibold inline-flex items-center gap-2 shrink-0">
+            <BarChart3 size={15} aria-hidden="true" />
+            Buka Financial Wrapped
+          </Link>
         </header>
 
         {error && <div className="liquid-nav rounded-2xl p-4 mb-5 text-sm text-rose-500">{error}</div>}

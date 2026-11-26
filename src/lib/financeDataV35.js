@@ -1,11 +1,54 @@
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 
-export const rupiah = (value) =>
+export const STEALTH_STORAGE_KEY = 'lar-finance-stealth-mode';
+
+const readInitialStealth = () => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(STEALTH_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+let globalStealthMode = readInitialStealth();
+
+export const setGlobalStealthMode = (enabled) => {
+  globalStealthMode = Boolean(enabled);
+};
+
+export const getGlobalStealthMode = () => globalStealthMode;
+
+export const rupiahPlain = (value) =>
   new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     maximumFractionDigits: 0,
   }).format(Number(value) || 0);
+
+export const rupiah = (value) => (globalStealthMode ? 'Rp ••••••' : rupiahPlain(value));
+
+export const isInternalSystemTag = (tag) => {
+  const normalized = String(tag || '').trim().toLowerCase();
+  return normalized.startsWith('receipt:') || normalized.startsWith('bill:');
+};
+
+export const visibleUserTags = (tags = []) =>
+  (Array.isArray(tags) ? tags : []).filter((tag) => tag && !isInternalSystemTag(tag));
+
+export const extractReceiptRef = (tags = []) => {
+  if (!Array.isArray(tags)) return '';
+  const hit = tags.find((tag) => String(tag || '').startsWith('receipt:'));
+  return hit ? String(hit).slice('receipt:'.length) : '';
+};
+
+export const withReceiptTag = (userTags = [], receiptRef = '') => {
+  const cleaned = visibleUserTags(userTags);
+  const billTags = (Array.isArray(userTags) ? userTags : []).filter((tag) =>
+    String(tag || '').toLowerCase().startsWith('bill:')
+  );
+  return receiptRef ? [...cleaned, ...billTags, `receipt:${receiptRef}`] : [...cleaned, ...billTags];
+};
 
 export const currentMonthRange = (date = new Date()) => ({
   start: format(startOfMonth(date), 'yyyy-MM-dd'),

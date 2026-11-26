@@ -6,6 +6,8 @@ Lar Finance is a personal finance web application built with React 19, Vite, Tai
 
 - **Authentication & Profiles**: Supabase Auth (login, register, password recovery) and per-user profile management with automatic old-avatar storage cleanup.
 - **Multi-Wallet Ledger & Reconciliation**: Real-time balances across cash, bank, and e-wallet accounts, wallet transfers, timestamp-aware balance reconciliation, and per-wallet mutation views.
+- **Receipt & QRIS OCR Scanner**: Upload, drag-and-drop, or paste (`Ctrl+V`) shopping receipts and QRIS/transfer screenshots to extract total amount, date, merchant, wallet, and itemized lines directly into Split Transaction, with compressed WebP receipt attachments.
+- **Financial Wrapped & Global Stealth Mode**: Five-slide interactive monthly or payday-cycle financial review with downloadable PNG summary cards, paired with 1-click global Stealth Mode (or keyboard shortcut `B`) to mask currency values across every screen.
 - **Fast Capture & Offline Queue**: Quick single or split transaction entry, Quick Inbox drafts, automation rules, and offline local queueing (`localStorage`) with automatic sync when connectivity returns.
 - **Reports & Excel Backup/Restore**: Filterable cashflow reports (daily, weekly, monthly, custom date ranges, payday cycle), lazy-loaded `.xlsx` multi-sheet export, and idempotent `.xlsx`/`.csv` import/restore.
 - **Planning Hub**: Monthly budgets, unified subscriptions & recurring bills, cashflow calendar, financial forecasting (protecting earmarked savings & sinking funds), spending anomaly insights, savings goals, sinking funds, debt/receivable tracking with wallet sync, net worth, money tags, and financial notes.
@@ -21,6 +23,7 @@ Run migrations in chronological order inside `supabase/migrations/`:
 3. `20260920_v32_recurring_transactions.sql`
 4. `20260921_v35_foundation_trust_automation.sql`
 5. `20260922_v36_life_finance_clarity.sql`
+6. `20261126_v38_receipts_storage.sql` (storage bucket & RLS policies for compressed receipt attachments)
 
 See `docs/SECURITY_AUDIT.md` and `supabase/rls_preflight.sql` for RLS audit checks.
 

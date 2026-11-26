@@ -9,9 +9,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   Filter,
   Layers,
   Moon,
+  ReceiptText,
   RotateCcw,
   Search,
   Sun,
@@ -26,7 +29,9 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { fetchAllUserRows, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
+import { usePrivacy } from '../context/PrivacyContext';
+import { extractReceiptRef, fetchAllUserRows, loadAccessibleCategories, rupiah, visibleUserTags, withReceiptTag } from '../lib/financeDataV35';
+import NativeModalDialog from '../components/NativeModalDialog';
 
 const getGroupMeta = (dateString, timeframe) => {
   const d = parseISO(dateString);
@@ -79,6 +84,7 @@ const StatCard = ({ label, value, tone = 'slate', icon: Icon }) => {
 export default function RekapanV37() {
   const { user } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const { isStealth, toggleStealth } = usePrivacy();
   const [searchParams, setSearchParams] = useSearchParams();
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -96,6 +102,39 @@ export default function RekapanV37() {
   const [selected, setSelected] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
+
+  const openReceiptViewer = async (tx) => {
+    const ref = extractReceiptRef(tx?.tags);
+    if (!ref) return;
+    const { resolveReceiptAttachmentUrl } = await import('../lib/receiptScannerV38');
+    const url = await resolveReceiptAttachmentUrl(ref);
+    if (!url) {
+      toast.error('Lampiran struk tersimpan lokal di perangkat lain atau sudah dihapus');
+      return;
+    }
+    setReceiptViewer({
+      open: true,
+      url,
+      title: tx.description || tx.categories?.name || 'Bukti transaksi',
+    });
+  };
+
+  const removeReceiptFromSelected = async () => {
+    if (!selected) return;
+    const updatedTags = withReceiptTag(selected.tags || '', '');
+    setSaving(true);
+    const { error } = await supabase
+      .from('transactions')
+      .update({ tags: updatedTags })
+      .eq('id', selected.id)
+      .eq('user_id', user.id);
+    setSaving(false);
+    if (error) return toast.error(error.message);
+    setSelected({ ...selected, tags: updatedTags });
+    toast.success('Lampiran bukti struk dilepas');
+    load();
+  };
 
   const changeWalletFilter = (nextWalletId) => {
     setWalletFilter(nextWalletId);
@@ -443,26 +482,44 @@ export default function RekapanV37() {
 
           <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
             <button
+              type="button"
+              onClick={toggleStealth}
+              aria-pressed={isStealth}
+              className={`w-11 h-11 rounded-2xl md:hidden flex items-center justify-center transition ${
+                isStealth ? 'bg-indigo-600 text-white' : 'liquid-nav text-slate-600 dark:text-slate-300'
+              }`}
+              aria-label="Sensor nominal uang"
+              title="Mode privasi (shortcut B)"
+            >
+              {isStealth ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
               onClick={toggleTheme}
               className="liquid-nav w-11 h-11 rounded-2xl md:hidden flex items-center justify-center text-slate-600 dark:text-slate-300"
               aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
               title={isDark ? 'Mode terang' : 'Mode gelap'}
             >
-              {isDark ? <Sun size={17} /> : <Moon size={17} />}
+              {isDark ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
             </button>
-            <label className={`liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium cursor-pointer ${saving ? 'opacity-50 pointer-events-none' : ''}`}>
-              <Upload size={15} />
+            <input
+              id="import-excel-input"
+              name="importExcelFile"
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleImportExcel}
+              disabled={saving}
+              className="visually-hidden"
+            />
+            <label
+              htmlFor="import-excel-input"
+              className={`liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium ${saving ? 'opacity-50 pointer-events-none' : ''}`}
+            >
+              <Upload size={15} aria-hidden="true" />
               <span>Import Excel</span>
-              <input
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                onChange={handleImportExcel}
-                disabled={saving}
-                className="hidden"
-              />
             </label>
-            <button disabled={saving} onClick={exportExcel} className="liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium disabled:opacity-50">
-              <Download size={15} /> {saving ? 'Memproses…' : 'Backup Excel'}
+            <button type="button" disabled={saving} onClick={exportExcel} className="liquid-nav inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-sm font-medium disabled:opacity-50">
+              <Download size={15} aria-hidden="true" /> {saving ? 'Memproses…' : 'Backup Excel'}
             </button>
           </div>
         </header>
@@ -819,36 +876,56 @@ export default function RekapanV37() {
                   <div className="divide-y divide-white/50 dark:divide-white/10 px-2 md:px-3">
                     {group.items.map((tx) => {
                       const income = tx.categories?.type === 'income';
+                      const userTags = visibleUserTags(tx.tags);
+                      const hasReceipt = Boolean(extractReceiptRef(tx.tags));
                       return (
-                        <button
+                        <div
                           key={tx.id}
-                          onClick={() => openEdit(tx)}
-                          className="w-full py-3.5 px-2.5 sm:px-3 flex items-center justify-between gap-3 text-left hover:bg-white/35 dark:hover:bg-white/[.03] rounded-2xl transition-colors"
+                          className="w-full py-2.5 px-2 sm:px-3 flex items-center justify-between gap-2 hover:bg-white/35 dark:hover:bg-white/[.03] rounded-2xl transition-colors"
                         >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${income ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-500'}`}>
-                              {income ? <ArrowUpRight size={17} /> : <ArrowDownRight size={17} />}
+                          <button
+                            type="button"
+                            onClick={() => openEdit(tx)}
+                            className="py-1 flex items-center justify-between gap-3 text-left min-w-0 flex-1"
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${income ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-500'}`}>
+                                {income ? <ArrowUpRight size={17} aria-hidden="true" /> : <ArrowDownRight size={17} aria-hidden="true" />}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                  {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
+                                </p>
+                                {userTags.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {userTags.map((tag) => (
+                                      <span key={tag} className="text-[10px] font-medium text-indigo-600 dark:text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded-md">
+                                        #{tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
-                              <p className="text-[11px] text-slate-400 dark:text-slate-400 mt-0.5 truncate">
-                                {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
-                              </p>
-                              {(tx.tags || []).length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {tx.tags.map((tag) => (
-                                    <span key={tag} className="text-[10px] font-medium text-indigo-400 dark:text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded-md">
-                                      #{tag}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          <p className={`lf-money shrink-0 text-right font-semibold text-sm sm:text-base whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-                            {income ? '+' : '-'}{rupiah(tx.amount)}
-                          </p>
-                        </button>
+                            <p className={`lf-money shrink-0 text-right font-semibold text-sm sm:text-base whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                              {income ? '+' : '-'}{rupiah(tx.amount)}
+                            </p>
+                          </button>
+
+                          {hasReceipt && (
+                            <button
+                              type="button"
+                              onClick={() => openReceiptViewer(tx)}
+                              aria-label={`Lihat foto struk ${tx.description || 'transaksi'}`}
+                              title="Lihat foto struk"
+                              className="shrink-0 min-h-[40px] px-2.5 py-2 rounded-xl liquid-nav-pill text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <ReceiptText size={14} aria-hidden="true" />
+                              <span className="hidden sm:inline">Struk</span>
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -981,6 +1058,26 @@ export default function RekapanV37() {
                   <span className="text-[10px] uppercase tracking-wide font-medium text-slate-400">Catatan</span>
                   <textarea rows={3} value={editForm.description} onChange={(event) => setEditForm({ ...editForm, description: event.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none resize-none" />
                 </label>
+                {extractReceiptRef(selected.tags) && (
+                  <div className="rounded-2xl bg-indigo-500/[.07] border border-indigo-500/15 p-3.5 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openReceiptViewer(selected)}
+                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 inline-flex items-center gap-1.5"
+                    >
+                      <ReceiptText size={15} aria-hidden="true" />
+                      Lihat foto bukti struk
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={removeReceiptFromSelected}
+                      className="text-xs font-medium text-rose-500 hover:underline"
+                    >
+                      Lepas bukti
+                    </button>
+                  </div>
+                )}
                 <div className="grid grid-cols-[.65fr_1.35fr] gap-3 pt-2">
                   <button type="button" onClick={remove} className="h-12 rounded-2xl bg-rose-500/10 text-rose-500 font-medium text-sm inline-flex items-center justify-center gap-2">
                     <Trash2 size={15} /> Trash
@@ -994,6 +1091,24 @@ export default function RekapanV37() {
           </div>
         )}
       </AnimatePresence>
+
+      <NativeModalDialog
+        open={receiptViewer.open}
+        onClose={() => setReceiptViewer({ open: false, url: '', title: '' })}
+        eyebrow="Bukti transaksi"
+        title={receiptViewer.title}
+        maxWidthClass="max-w-lg"
+      >
+        {receiptViewer.url && (
+          <img
+            src={receiptViewer.url}
+            alt={`Foto bukti transaksi ${receiptViewer.title}`}
+            width={900}
+            height={1200}
+            className="w-full h-auto rounded-2xl border border-slate-200/60 dark:border-white/10"
+          />
+        )}
+      </NativeModalDialog>
     </main>
   );
 }

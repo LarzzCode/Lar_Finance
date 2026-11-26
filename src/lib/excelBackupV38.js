@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
-import { calculateWalletBalances, fetchAllUserRows, loadAccessibleCategories } from './financeDataV35';
+import { calculateWalletBalances, fetchAllUserRows, loadAccessibleCategories, visibleUserTags } from './financeDataV35';
 
 const monthKey = (dateString) => dateString ? String(dateString).slice(0, 7) : 'Tanpa tanggal';
 const monthLabel = (key) => {
@@ -181,7 +181,7 @@ export async function exportFinanceBackup({ supabase, user }) {
     tx.description || '',
     safeNumber(tx.amount),
     tx.payment_method || '',
-    (tx.tags || []).join(', '),
+    visibleUserTags(tx.tags).join(', '),
     tx.split_group_id || '',
     tx.created_at || '',
   ]);

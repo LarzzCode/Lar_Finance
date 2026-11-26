@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import {
   BarChart3,
   CirclePlus,
+  Eye,
+  EyeOff,
   Home,
   LogOut,
   Moon,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../context/ThemeContext';
+import { usePrivacy } from '../context/PrivacyContext';
 import toast from 'react-hot-toast';
 
 const desktopLinks = [
@@ -33,7 +36,29 @@ const mobileLinks = [
 
 const isPathActive = (pathname, path) => {
   if (path === '/') return pathname === '/';
-  if (path === '/planning') return ['/planning', '/budget', '/subscription', '/recurring', '/calendar', '/forecast', '/insights', '/inbox', '/rules', '/tags', '/reconcile', '/trash', '/savings', '/sinking-funds', '/debts', '/net-worth', '/notes', '/categories'].includes(pathname);
+  if (path === '/planning') {
+    return [
+      '/planning',
+      '/budget',
+      '/subscription',
+      '/recurring',
+      '/calendar',
+      '/forecast',
+      '/insights',
+      '/wrapped',
+      '/inbox',
+      '/rules',
+      '/tags',
+      '/reconcile',
+      '/trash',
+      '/savings',
+      '/sinking-funds',
+      '/debts',
+      '/net-worth',
+      '/notes',
+      '/categories',
+    ].includes(pathname);
+  }
   return pathname === path;
 };
 
@@ -41,25 +66,34 @@ export default function NavbarV3() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
+  const { isStealth, toggleStealth } = usePrivacy();
 
   const handleLogout = async () => {
     const { error } = await supabase.auth.signOut();
     if (error) return toast.error('Gagal logout');
-    toast.success('Sampai jumpa 👋');
+    toast.success('Berhasil keluar dari akun');
     navigate('/login');
   };
 
   return (
     <>
-      <div className="hidden md:flex fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[min(95vw,1060px)] pointer-events-none">
-        <nav className="liquid-nav pointer-events-auto w-full rounded-[1.8rem] px-2.5 py-2.5 flex items-center gap-1.5">
-          <Link to="/" className="w-12 h-11 rounded-2xl flex items-center justify-center text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white border border-white/50 dark:border-white/10 bg-white/35 dark:bg-white/[0.04]">LF.</Link>
+      <div className="hidden md:flex fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[min(95vw,1080px)] pointer-events-none">
+        <nav aria-label="Navigasi utama" className="liquid-nav pointer-events-auto w-full rounded-[1.8rem] px-2.5 py-2.5 flex items-center gap-1.5">
+          <Link to="/" className="w-12 h-11 rounded-2xl flex items-center justify-center text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white border border-white/50 dark:border-white/10 bg-white/35 dark:bg-white/[0.04]">
+            LF.
+          </Link>
 
           <div className="flex items-center flex-1 gap-1 ml-1">
             {desktopLinks.map(({ path, label, icon: Icon }) => {
               const active = isPathActive(location.pathname, path);
               return (
-                <Link key={path} to={path} className={`relative px-3.5 lg:px-4 py-2.5 rounded-2xl text-[13px] font-medium transition-colors ${active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}>
+                <Link
+                  key={path}
+                  to={path}
+                  className={`relative px-3.5 lg:px-4 py-2.5 rounded-2xl text-[13px] font-medium transition-colors ${
+                    active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
                   {active && (
                     <motion.span
                       layoutId="finance-nav-active-v3"
@@ -67,19 +101,56 @@ export default function NavbarV3() {
                       transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                     />
                   )}
-                  <span className="relative z-10 flex items-center gap-2"><Icon size={15} strokeWidth={1.9} /><span>{label}</span></span>
+                  <span className="relative z-10 flex items-center gap-2">
+                    <Icon size={15} strokeWidth={1.9} aria-hidden="true" />
+                    <span>{label}</span>
+                  </span>
                 </Link>
               );
             })}
           </div>
 
-          <Link to="/input" className="liquid-primary inline-flex items-center gap-2 rounded-2xl text-white px-4 py-2.5 text-[13px] font-semibold transition-transform active:scale-[.98]"><CirclePlus size={16} strokeWidth={2} /> Catat</Link>
-          <button onClick={toggleTheme} title={isDark ? 'Mode terang' : 'Mode gelap'} className="ml-0.5 w-10 h-10 rounded-2xl liquid-nav-pill text-slate-600 dark:text-slate-300 inline-flex items-center justify-center" aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}>{isDark ? <Sun size={16} strokeWidth={1.9} /> : <Moon size={16} strokeWidth={1.9} />}</button>
-          <button onClick={handleLogout} className="ml-0.5 inline-flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-[13px] font-medium text-rose-500 hover:bg-rose-50/70 dark:hover:bg-rose-950/20 transition-colors"><LogOut size={16} strokeWidth={1.9} /><span className="hidden xl:inline">Keluar</span></button>
+          <Link to="/input" className="liquid-primary inline-flex items-center gap-2 rounded-2xl text-white px-4 py-2.5 text-[13px] font-semibold transition-transform active:scale-[.98]">
+            <CirclePlus size={16} strokeWidth={2} aria-hidden="true" /> Catat
+          </Link>
+
+          <button
+            type="button"
+            onClick={toggleStealth}
+            aria-pressed={isStealth}
+            aria-label="Sensor nominal uang"
+            title="Mode privasi (shortcut B)"
+            className={`ml-0.5 w-10 h-10 rounded-2xl inline-flex items-center justify-center transition ${
+              isStealth
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'liquid-nav-pill text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {isStealth ? <EyeOff size={16} strokeWidth={1.9} aria-hidden="true" /> : <Eye size={16} strokeWidth={1.9} aria-hidden="true" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={isDark ? 'Mode terang' : 'Mode gelap'}
+            className="ml-0.5 w-10 h-10 rounded-2xl liquid-nav-pill text-slate-600 dark:text-slate-300 inline-flex items-center justify-center"
+            aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+          >
+            {isDark ? <Sun size={16} strokeWidth={1.9} aria-hidden="true" /> : <Moon size={16} strokeWidth={1.9} aria-hidden="true" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="ml-0.5 inline-flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-[13px] font-medium text-rose-500 hover:bg-rose-50/70 dark:hover:bg-rose-950/20 transition-colors"
+          >
+            <LogOut size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span className="hidden xl:inline">Keluar</span>
+          </button>
         </nav>
       </div>
 
-      <nav className="lf-mobile-nav liquid-nav md:hidden fixed left-1/2 -translate-x-1/2 z-50 rounded-[1.6rem] px-2 py-1">
+      <nav aria-label="Navigasi seluler" className="lf-mobile-nav liquid-nav md:hidden fixed left-1/2 -translate-x-1/2 z-50 rounded-[1.6rem] px-2 py-1">
         <div className="grid grid-cols-5 items-center">
           {mobileLinks.map(({ path, label, icon: Icon, isFab }) => {
             const active = isPathActive(location.pathname, path);
@@ -87,18 +158,26 @@ export default function NavbarV3() {
               return (
                 <Link key={path} to={path} className="flex flex-col items-center justify-center relative -top-1">
                   <motion.span whileTap={{ scale: 0.92 }} className="liquid-primary w-11 h-11 rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] ring-white/70 dark:ring-slate-900/80 shadow-md">
-                    <Icon size={21} strokeWidth={2.2} />
+                    <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
                   </motion.span>
                   <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">{label}</span>
                 </Link>
               );
             }
             return (
-              <Link key={path} to={path} className={`flex flex-col items-center justify-center py-1 min-w-0 ${active ? 'text-slate-950 dark:text-white' : 'text-slate-400 dark:text-slate-500'}`}>
+              <Link
+                key={path}
+                to={path}
+                className={`flex flex-col items-center justify-center py-1 min-w-0 ${
+                  active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
                 <span className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${active ? 'liquid-nav-pill text-slate-950 dark:text-white' : ''}`}>
-                  <Icon size={18} strokeWidth={active ? 2.1 : 1.8} />
+                  <Icon size={18} strokeWidth={active ? 2.1 : 1.8} aria-hidden="true" />
                 </span>
-                <span className={`text-[10px] font-medium tracking-tight mt-0.5 ${active ? 'text-slate-950 dark:text-white font-semibold' : ''}`}>{label}</span>
+                <span className={`text-[10px] font-medium tracking-tight mt-0.5 ${active ? 'text-slate-950 dark:text-white font-semibold' : ''}`}>
+                  {label}
+                </span>
               </Link>
             );
           })}
