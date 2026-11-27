@@ -10,6 +10,7 @@ Lar Finance is a personal finance web application built with React 19, Vite, Tai
 - **Financial Wrapped & Global Stealth Mode**: Five-slide interactive monthly or payday-cycle financial review with downloadable PNG summary cards, paired with 1-click global Stealth Mode (or keyboard shortcut `B`) to mask currency values across every screen.
 - **Fast Capture & Offline Queue**: Quick single or split transaction entry, Quick Inbox drafts, automation rules, and offline local queueing (`localStorage`) with automatic sync when connectivity returns.
 - **Reports & Excel Backup/Restore**: Filterable cashflow reports (daily, weekly, monthly, custom date ranges, payday cycle), lazy-loaded `.xlsx` multi-sheet export, and idempotent `.xlsx`/`.csv` import/restore.
+- **Google Spreadsheet Full-History Mirror & Restore**: Live mirror (`/sheets`) to a user-owned Google Spreadsheet via Google Apps Script Web App (`Code.gs`), syncing 100% of historical transactions from day one plus wallets, monthly rollups, transfers, reconciliations, and debts, with 1-click idempotent restore and a ready-to-use GitHub Actions Supabase keep-alive template (`docs/supabase-keepalive.yml`).
 - **Planning Hub**: Monthly budgets, unified subscriptions & recurring bills, cashflow calendar, financial forecasting (protecting earmarked savings & sinking funds), spending anomaly insights, savings goals, sinking funds, debt/receivable tracking with wallet sync, net worth, money tags, and financial notes.
 - **PWA Support**: Installable Progressive Web App with light and dark modes.
 

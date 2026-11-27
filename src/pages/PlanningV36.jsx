@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CalendarDays,
   Coins,
+  FileSpreadsheet,
   HandCoins,
   Inbox,
   Landmark,
@@ -54,6 +55,7 @@ const sections = [
     title: 'Bikin data makin rapi dan bisa dipercaya',
     description: 'Kurangi salah kategori, transaksi hilang, dan selisih saldo.',
     items: [
+      { title: 'Google Sheets Mirror', description: 'Sinkronkan seluruh histori transaksi dari hari pertama ke Google Drive pribadimu.', path: '/sheets', icon: FileSpreadsheet, tone: 'emerald' },
       { title: 'Transaction Inbox', description: 'Catat cepat sekarang, pilih kategori dan dompet saat sudah sempat review.', path: '/inbox', icon: Inbox, tone: 'indigo' },
       { title: 'Auto Categorization', description: 'Rule seperti Pertamina → Bensin untuk membantu isi kategori otomatis.', path: '/rules', icon: WandSparkles, tone: 'sky' },
       { title: 'Money Tags', description: 'Kelompokkan transaksi berdasarkan konteks seperti #motor atau #kuliah.', path: '/tags', icon: Tags, tone: 'violet' },

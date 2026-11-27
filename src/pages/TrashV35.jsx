@@ -6,6 +6,7 @@ import { id } from 'date-fns/locale';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { rupiah } from '../lib/financeDataV35';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 export default function TrashV35() {
   const { user } = useAuth();
@@ -38,6 +39,7 @@ export default function TrashV35() {
     if (error) return toast.error(error.message || 'Gagal memulihkan transaksi');
 
     toast.success('Transaksi dipulihkan');
+    triggerAutoSheetsSync(supabase, user);
     load();
   };
 

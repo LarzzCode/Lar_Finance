@@ -1,10 +1,12 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Home } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { PrivacyProvider, usePrivacy } from './context/PrivacyContext';
+import { supabase } from './lib/supabase';
+import { loadSheetsConfig, triggerAutoSheetsSync } from './lib/googleSheetsSyncV38';
 
 import NavbarV3 from './components/NavbarV3';
 import AppErrorBoundary from './components/AppErrorBoundary';
@@ -38,6 +40,7 @@ const MoneyTagsV36 = lazy(() => import('./pages/MoneyTagsV36'));
 const InboxV36 = lazy(() => import('./pages/InboxV36'));
 const FinancialNotesV36 = lazy(() => import('./pages/FinancialNotesV36'));
 const FinancialWrappedV38 = lazy(() => import('./pages/FinancialWrappedV38'));
+const GoogleSheetsSyncV38 = lazy(() => import('./pages/GoogleSheetsSyncV38'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const PLANNING_SUBROUTES = [
@@ -48,6 +51,7 @@ const PLANNING_SUBROUTES = [
   '/forecast',
   '/insights',
   '/wrapped',
+  '/sheets',
   '/inbox',
   '/rules',
   '/tags',
@@ -99,6 +103,7 @@ function AppRoutes() {
       <Route path="/forecast" element={<PrivateRoute><ForecastV33 /></PrivateRoute>} />
       <Route path="/insights" element={<PrivateRoute><SpendingInsightsV36 /></PrivateRoute>} />
       <Route path="/wrapped" element={<PrivateRoute><FinancialWrappedV38 /></PrivateRoute>} />
+      <Route path="/sheets" element={<PrivateRoute><GoogleSheetsSyncV38 /></PrivateRoute>} />
       <Route path="/input" element={<PrivateRoute><InputDataV36 /></PrivateRoute>} />
       <Route path="/rekap" element={<PrivateRoute><RekapanV37 /></PrivateRoute>} />
       <Route path="/wallet" element={<PrivateRoute><DompetV35 /></PrivateRoute>} />
@@ -130,6 +135,17 @@ function AppLayout({ children }) {
   const location = useLocation();
   const authScreen = ['/login', '/register', '/forgot-password', '/reset-password'].includes(location.pathname);
   const isPlanningSubroute = PLANNING_SUBROUTES.includes(location.pathname);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const cfg = loadSheetsConfig(user);
+    if (!cfg.webhookUrl || !cfg.autoSync) return;
+    const lastMs = cfg.lastSyncedAt ? Date.parse(cfg.lastSyncedAt) : 0;
+    const twelveHoursMs = 12 * 60 * 60 * 1000;
+    if (!lastMs || Number.isNaN(lastMs) || Date.now() - lastMs > twelveHoursMs) {
+      triggerAutoSheetsSync(supabase, user);
+    }
+  }, [user]);
 
   return (
     <div className="liquid-app">

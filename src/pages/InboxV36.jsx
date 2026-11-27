@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { findMatchingRule, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 const parseTags = (value) =>
   [...new Set(String(value || '').split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))];
@@ -156,6 +157,7 @@ export default function InboxV36() {
     if (error) return toast.error(error.message || 'Gagal memposting transaksi');
 
     toast.success('Transaksi dipindahkan dari Inbox ke cashflow');
+    triggerAutoSheetsSync(supabase, user);
     load();
   };
 

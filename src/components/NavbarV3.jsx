@@ -46,6 +46,7 @@ const isPathActive = (pathname, path) => {
       '/forecast',
       '/insights',
       '/wrapped',
+      '/sheets',
       '/inbox',
       '/rules',
       '/tags',

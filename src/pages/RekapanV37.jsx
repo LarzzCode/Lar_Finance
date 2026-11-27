@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownRight,
@@ -13,6 +13,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   Filter,
   Layers,
   Moon,
@@ -34,6 +35,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { extractReceiptRef, fetchAllUserRows, loadAccessibleCategories, rupiah, visibleUserTags, withReceiptTag } from '../lib/financeDataV35';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import NativeModalDialog from '../components/NativeModalDialog';
 
 const getGroupMeta = (dateString, timeframe) => {
@@ -476,6 +478,7 @@ export default function RekapanV37() {
     if (error) return toast.error(error.message);
 
     toast.success('Transaksi diperbarui');
+    triggerAutoSheetsSync(supabase, user);
     closeEdit();
     load();
   };
@@ -487,6 +490,7 @@ export default function RekapanV37() {
     if (error) return toast.error(error.message);
 
     toast.success('Transaksi dipindahkan ke Trash');
+    triggerAutoSheetsSync(supabase, user);
     closeEdit();
     load();
   };
@@ -520,6 +524,7 @@ export default function RekapanV37() {
         toast.success(
           `Import berhasil · +${result.importedCount} transaksi baru${result.skippedCount ? ` (${result.skippedCount} duplikat dilewati)` : ''}`
         );
+        triggerAutoSheetsSync(supabase, user);
       }
       await load();
     } catch (error) {
@@ -563,6 +568,13 @@ export default function RekapanV37() {
             >
               {isDark ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
             </button>
+            <Link
+              to="/sheets"
+              className="liquid-nav min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-300"
+            >
+              <FileSpreadsheet size={15} aria-hidden="true" />
+              <span>Google Sheets</span>
+            </Link>
             <div
               className={`lf-file-trigger liquid-nav min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold ${
                 saving ? 'opacity-50 pointer-events-none' : ''

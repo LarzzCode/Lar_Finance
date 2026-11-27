@@ -44,11 +44,32 @@ textarea {
 
 button:focus-visible,
 a:focus-visible,
+summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid rgba(99, 102, 241, 0.22);
+  outline: 3px solid rgba(99, 102, 241, 0.32);
   outline-offset: 2px;
+}
+
+a[href],
+button:not(:disabled),
+summary:where(:not([aria-disabled="true"])),
+select:not(:disabled),
+label[for],
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+summary.list-none::-webkit-details-marker {
+  display: none;
 }
 
 ::selection {

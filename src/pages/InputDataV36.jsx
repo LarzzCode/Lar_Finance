@@ -57,6 +57,7 @@ import {
   withReceiptTag,
 } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
@@ -559,6 +560,8 @@ export default function InputDataV36() {
       }
       return toast.error(result.error.message || 'Gagal menyimpan transaksi');
     }
+
+    triggerAutoSheetsSync(supabase, user);
 
     if (keepOpen) {
       toast.success('Tersimpan · Silakan catat transaksi berikutnya');

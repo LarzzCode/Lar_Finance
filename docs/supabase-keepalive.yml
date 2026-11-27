@@ -1,0 +1,32 @@
+name: Supabase Free Tier Keep-Alive
+
+on:
+  schedule:
+    # Runs every 3 days at 03:15 UTC so Supabase Free Tier never pauses after 7 days of inactivity
+    - cron: '15 3 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase PostgREST endpoint
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "Secrets VITE_SUPABASE_URL / VITE_SUPABASE_KEY belum diset di GitHub Repository Settings > Secrets and variables > Actions. Melewati ping."
+            exit 0
+          fi
+
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "apikey: ${SUPABASE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_KEY}" \
+            "${SUPABASE_URL%/}/rest/v1/")
+
+          echo "Supabase PostgREST merespons dengan HTTP status: ${STATUS}"
+          if [ "$STATUS" -ge 500 ] || [ "$STATUS" -eq 000 ]; then
+            echo "Ping gagal dengan status ${STATUS}"
+            exit 1
+          fi

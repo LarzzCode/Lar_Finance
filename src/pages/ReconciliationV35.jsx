@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 export default function ReconciliationV35() {
   const { user } = useAuth();
@@ -105,6 +106,7 @@ export default function ReconciliationV35() {
     if (error) return toast.error(error.message);
 
     toast.success('Saldo berhasil direkonsiliasi');
+    triggerAutoSheetsSync(supabase, user);
     setActualBalance('');
     setReason('');
     load();

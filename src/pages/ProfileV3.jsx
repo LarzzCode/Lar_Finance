@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Camera, LogOut, Mail, Moon, Save, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Camera, FileSpreadsheet, LogOut, Mail, Moon, Save, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { loadSheetsConfig } from '../lib/googleSheetsSyncV38';
 
 const extractOwnAvatarPath = (publicUrl, userId) => {
   if (!publicUrl || !userId) return null;
@@ -90,6 +92,8 @@ export default function ProfileV3() {
   };
 
   const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName || 'User')}&background=0F172A&color=fff&size=256`;
+  const sheetsConfig = loadSheetsConfig(user);
+  const sheetsConnected = Boolean(sheetsConfig.webhookUrl && sheetsConfig.lastSyncedAt);
 
   return (
     <main className="min-h-screen pb-32 md:pb-16 md:pt-28 text-slate-900 dark:text-slate-100">
@@ -106,7 +110,7 @@ export default function ProfileV3() {
             <div className="relative">
               <div className="relative w-28 h-28 mx-auto lg:mx-0">
                 <div className="w-full h-full rounded-[2rem] bg-white/70 dark:bg-white/[.06] p-1.5 shadow-xl">
-                  <img src={avatarUrl || defaultAvatar} alt="Profile" className="w-full h-full object-cover rounded-[1.65rem] bg-slate-200" />
+                  <img src={avatarUrl || defaultAvatar} alt="Foto profil akun" width="112" height="112" className="w-full h-full object-cover rounded-[1.65rem] bg-slate-200" />
                 </div>
                 <div className="lf-file-trigger absolute -right-2 -bottom-2 w-11 h-11 rounded-2xl liquid-primary text-white flex items-center justify-center shadow-lg" title="Ganti foto profil">
                   <input type="file" className="lf-file-overlay-input border-0" accept="image/*" onChange={uploadAvatar} disabled={uploading} aria-label="Upload foto profil" />
@@ -175,14 +179,35 @@ export default function ProfileV3() {
               </button>
             </div>
 
-            <div className="mt-8 pt-7 border-t border-slate-200/80 dark:border-white/10">
+            <div className="mt-8 pt-7 border-t border-slate-200/80 dark:border-white/10 space-y-4">
+              <div className="rounded-[1.6rem] bg-emerald-500/8 border border-emerald-500/20 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                    <FileSpreadsheet size={16} aria-hidden="true" className="shrink-0" />
+                    <span>Google Spreadsheet Mirror</span>
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    {sheetsConnected
+                      ? `Terhubung ke "${sheetsConfig.spreadsheetName || 'Google Spreadsheet'}" · ${sheetsConfig.lastSyncedCount} transaksi tersimpan otomatis.`
+                      : 'Cadangkan seluruh histori transaksi sejak hari pertama ke Google Drive pribadimu agar tetap aman walau database mati.'}
+                  </p>
+                </div>
+                <Link
+                  to="/sheets"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shrink-0"
+                >
+                  <FileSpreadsheet size={14} aria-hidden="true" />
+                  <span>{sheetsConnected ? 'Kelola sync' : 'Hubungkan Sheets'}</span>
+                </Link>
+              </div>
+
               <div className="rounded-[1.6rem] bg-rose-500/8 border border-rose-500/15 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                   <p className="font-semibold text-sm text-rose-600 dark:text-rose-300">Keluar dari aplikasi</p>
                   <p className="text-xs text-rose-600/80 dark:text-rose-400/80 mt-1">Hanya mengakhiri sesi login di perangkat ini.</p>
                 </div>
-                <button onClick={handleLogout} className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white/75 dark:bg-white/[.05] border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs font-semibold">
-                  <LogOut size={15} /> Keluar
+                <button type="button" onClick={handleLogout} className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white/75 dark:bg-white/[.05] border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs font-semibold">
+                  <LogOut size={15} aria-hidden="true" /> Keluar
                 </button>
               </div>
             </div>

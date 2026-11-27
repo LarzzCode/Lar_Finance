@@ -15,6 +15,11 @@ import { buildFinancialForecast, isBillPaidInMonth } from '../src/lib/forecastin
 import { enqueueOfflineItem, getOfflineQueue, isNetworkFailure, syncOfflineQueue } from '../src/lib/offlineQueue.js';
 import { parseIndonesianReceiptText } from '../src/lib/receiptScannerV38.js';
 import { buildFinancialWrapped } from '../src/lib/wrappedAnalyticsV38.js';
+import {
+  buildAppsScriptTemplate,
+  buildFullSheetsTables,
+  isValidAppsScriptUrl,
+} from '../src/lib/googleSheetsSyncV38.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -291,5 +296,106 @@ describe('buildFinancialWrapped', () => {
     assert.equal(wrapped.topMerchants[0].count, 2);
     assert.equal(wrapped.biggestSaving.name, 'Belanja');
     assert.equal(wrapped.biggestSaving.savedAmount, 350000);
+  });
+});
+
+describe('Google Sheets Full-History Mirror (googleSheetsSyncV38)', () => {
+  it('validates Google Apps Script URLs and embeds secret token into Code.gs template', () => {
+    assert.equal(isValidAppsScriptUrl('https://script.google.com/macros/s/AKfycb123/exec'), true);
+    assert.equal(isValidAppsScriptUrl('http://script.google.com/macros/s/AKfycb123/exec'), false);
+    assert.equal(isValidAppsScriptUrl('https://evil.example.com/macros/s/AKfycb123/exec'), false);
+
+    const code = buildAppsScriptTemplate('my_secret_token_99');
+    assert.match(code, /const SECRET_TOKEN = "my_secret_token_99";/);
+    assert.match(code, /action === "sync_snapshot"/);
+    assert.match(code, /action === "pull_snapshot"/);
+  });
+
+  it('builds all 7 mirror sheets containing 100% of historical transactions from day 1', () => {
+    const wallets = [
+      { id: 'w-bca', name: 'BCA', saldo_awal: 1000000, created_at: '2025-01-01T00:00:00Z' },
+      { id: 'w-cash', name: 'Tunai', saldo_awal: 200000, created_at: '2025-01-01T00:00:00Z' },
+    ];
+    const transactions = [
+      {
+        id: 101,
+        amount: 5000000,
+        transaction_date: '2025-01-25',
+        description: 'Gaji Pertama',
+        category_id: 1,
+        wallet_id: 'w-bca',
+        payment_method: 'BCA',
+        tags: ['gaji', 'receipt:idb:r1'],
+        created_at: '2025-01-25T09:00:00Z',
+        categories: { name: 'Salary', type: 'income' },
+        wallets: { name: 'BCA' },
+      },
+      {
+        id: 202,
+        amount: 53200,
+        transaction_date: '2026-11-23',
+        description: 'Indomaret',
+        category_id: 2,
+        wallet_id: 'w-cash',
+        payment_method: 'Tunai',
+        tags: ['harian'],
+        created_at: '2026-11-23T10:00:00Z',
+        categories: { name: 'Shopping', type: 'expense' },
+        wallets: { name: 'Tunai' },
+      },
+    ];
+    const transfers = [
+      {
+        id: 301,
+        from_wallet_id: 'w-bca',
+        to_wallet_id: 'w-cash',
+        amount: 300000,
+        transfer_date: '2026-11-01',
+        note: 'Tarik ATM',
+        created_at: '2026-11-01T08:00:00Z',
+      },
+    ];
+    const debts = [
+      {
+        id: 401,
+        kind: 'receivable',
+        counterparty: 'Budi',
+        original_amount: 150000,
+        due_date: '2026-12-01',
+        note: 'Talangan makan',
+      },
+    ];
+    const debtPayments = [{ debt_id: 401, amount: 50000 }];
+
+    const snapshot = buildFullSheetsTables({
+      userEmail: 'lar@example.com',
+      transactions,
+      wallets,
+      transfers,
+      adjustments: [],
+      debts,
+      debtPayments,
+      syncedAt: new Date('2026-11-27T10:00:00Z'),
+    });
+
+    assert.equal(snapshot.txCount, 2);
+    assert.equal(snapshot.walletCount, 2);
+    assert.deepEqual(Object.keys(snapshot.tables), [
+      'Ringkasan',
+      'Transaksi',
+      'Per_Bulan',
+      'Dompet',
+      'Transfer',
+      'Rekonsiliasi',
+      'Utang_Piutang',
+    ]);
+
+    // Both old (2025-01-25) and recent (2026-11-23) transactions are mirrored, and internal receipt tags are stripped.
+    assert.equal(snapshot.tables.Transaksi.rows.length, 2);
+    assert.equal(snapshot.tables.Transaksi.rows[0][1], '2025-01-25');
+    assert.equal(snapshot.tables.Transaksi.rows[0][11], 'gaji');
+    assert.equal(snapshot.tables.Transaksi.rows[1][1], '2026-11-23');
+    assert.equal(snapshot.tables.Per_Bulan.rows.length, 2);
+    assert.equal(snapshot.tables.Utang_Piutang.rows[0][5], 100000);
   });
 });

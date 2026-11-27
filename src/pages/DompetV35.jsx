@@ -22,6 +22,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 export default function DompetV35() {
   const { user } = useAuth();
@@ -145,6 +146,7 @@ export default function DompetV35() {
     setSaving(false);
     if (result.error) return toast.error(result.error.message);
     toast.success(editData ? 'Dompet diperbarui' : 'Dompet ditambahkan');
+    triggerAutoSheetsSync(supabase, user);
     close();
     load();
   };
@@ -166,6 +168,7 @@ export default function DompetV35() {
     const { error: deleteError } = await supabase.from('wallets').delete().eq('id', wallet.id).eq('user_id', user.id);
     if (deleteError) return toast.error(deleteError.message);
     toast.success('Dompet dihapus');
+    triggerAutoSheetsSync(supabase, user);
     load();
   };
 

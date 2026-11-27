@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { getOfflineQueue, OFFLINE_QUEUE_EVENT, syncOfflineQueue } from '../lib/offlineQueue';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 export default function NetworkStatus() {
   const { user } = useAuth();
@@ -32,11 +33,12 @@ export default function NetworkStatus() {
       setPendingCount(remainingCount);
       if (syncedCount > 0) {
         toast.success(`Koneksi pulih · ${syncedCount} transaksi offline berhasil disinkronkan`);
+        triggerAutoSheetsSync(supabase, user);
       }
     } finally {
       setSyncing(false);
     }
-  }, [user?.id, syncing]);
+  }, [user, syncing]);
 
   useEffect(() => {
     refreshQueueCount();

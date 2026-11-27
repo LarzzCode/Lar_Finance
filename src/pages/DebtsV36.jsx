@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 const emptyDebt = {
   kind: 'payable',
@@ -128,6 +129,7 @@ export default function DebtsV36() {
     if (error) return toast.error(error.message);
 
     toast.success(form.kind === 'payable' ? 'Utang dicatat' : 'Piutang dicatat');
+    triggerAutoSheetsSync(supabase, user);
     setDebtModal(false);
     setForm(emptyDebt);
     load();
@@ -190,6 +192,7 @@ export default function DebtsV36() {
 
     setSaving(false);
     toast.success(payment.syncWallet ? 'Pembayaran & mutasi dompet berhasil dicatat' : 'Pembayaran dicatat');
+    triggerAutoSheetsSync(supabase, user);
     setPaymentModal(false);
     setActiveDebt(null);
     load();
@@ -200,6 +203,7 @@ export default function DebtsV36() {
     const { error } = await supabase.from('debts').delete().eq('id', debt.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Catatan dihapus');
+    triggerAutoSheetsSync(supabase, user);
     load();
   };
 

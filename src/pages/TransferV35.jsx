@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 export default function TransferV35() {
   const { user } = useAuth();
@@ -68,6 +69,7 @@ export default function TransferV35() {
     setSaving(false);
     if (error) return toast.error(error.message);
     toast.success(`Transfer ke ${target.name} berhasil`);
+    triggerAutoSheetsSync(supabase, user);
     navigate('/wallet');
   };
 
