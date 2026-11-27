@@ -18,6 +18,7 @@ import { buildFinancialWrapped } from '../src/lib/wrappedAnalyticsV38.js';
 import {
   buildAppsScriptTemplate,
   buildFullSheetsTables,
+  cleanNumeric,
   isValidAppsScriptUrl,
 } from '../src/lib/googleSheetsSyncV38.js';
 
@@ -309,6 +310,14 @@ describe('Google Sheets Full-History Mirror (googleSheetsSyncV38)', () => {
     assert.match(code, /const SECRET_TOKEN = "my_secret_token_99";/);
     assert.match(code, /action === "sync_snapshot"/);
     assert.match(code, /action === "pull_snapshot"/);
+    assert.match(code, /renderExecutiveDashboard/);
+    assert.doesNotMatch(code, /setFontSize\(\d+\.\d+\)/);
+
+    assert.equal(cleanNumeric('Rp 1.250.000'), 1250000);
+    assert.equal(cleanNumeric('-Rp 45.000'), -45000);
+    assert.equal(cleanNumeric('(Rp 45.000)'), -45000);
+    assert.equal(cleanNumeric('Rp 0'), 0);
+    assert.equal(cleanNumeric('-'), 0);
   });
 
   it('builds all 7 mirror sheets containing 100% of historical transactions from day 1', () => {
@@ -397,5 +406,8 @@ describe('Google Sheets Full-History Mirror (googleSheetsSyncV38)', () => {
     assert.equal(snapshot.tables.Transaksi.rows[1][1], '2026-11-23');
     assert.equal(snapshot.tables.Per_Bulan.rows.length, 2);
     assert.equal(snapshot.tables.Utang_Piutang.rows[0][5], 100000);
+    assert.equal(snapshot.tables.Ringkasan.meta.txCount, 2);
+    assert.equal(snapshot.tables.Ringkasan.meta.totalIncome, 5000000);
+    assert.equal(snapshot.tables.Ringkasan.meta.totalExpense, 53200);
   });
 });

@@ -116,11 +116,12 @@ export function isValidAppsScriptUrl(url) {
 
 export function buildAppsScriptTemplate(secretToken) {
   const safeToken = String(secretToken || '').replace(/[^a-zA-Z0-9_-]/g, '');
-  return `// Lar Finance V3.8 - Google Spreadsheet Full-History Mirror & Restore
-// Tempel seluruh kode ini di Extensions > Apps Script lalu klik Deploy > New deployment > Web app
-// Pilih Execute as: "Me" dan Who has access: "Anyone"
+  return `// Lar Finance V3.8 - Google Spreadsheet Full-History Mirror & Executive Dashboard V2
+// Cara pasang baru: Extensions > Apps Script > tempel kode > Terapkan > Deployment baru > Aplikasi web (Me / Anyone)
+// Cara update tampilan (tanpa ubah URL): tempel kode baru > Terapkan > Kelola penerapan > Ikon Pensil > Versi baru > Terapkan
 
 const SECRET_TOKEN = "${safeToken}";
+const CURRENCY_FMT = '"Rp "#,##0;"-Rp "#,##0;"Rp 0"';
 
 function jsonOutput(payload) {
   return ContentService
@@ -128,43 +129,557 @@ function jsonOutput(payload) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function writeSheetTable(ss, tabName, headers, rows, moneyCols, appendOnly) {
+function resetSheetDecorations(sheet) {
+  const existingFilter = sheet.getFilter();
+  if (existingFilter) existingFilter.remove();
+  sheet.getBandings().forEach(function(b) { b.remove(); });
+  sheet.clearConditionalFormatRules();
+}
+
+function writeSheetTable(ss, tabName, headers, rows, spec, appendOnly) {
   let sheet = ss.getSheetByName(tabName);
   if (!sheet) {
     sheet = ss.insertSheet(tabName);
   }
 
+  const cfg = spec || {};
+  if (cfg.tabColor) {
+    sheet.setTabColor(cfg.tabColor);
+  }
+  if (sheet.setHiddenGridlines) {
+    sheet.setHiddenGridlines(false);
+  }
+
+  resetSheetDecorations(sheet);
+
+  const width = headers ? headers.length : 0;
+
   if (!appendOnly) {
     sheet.clearContents();
     sheet.clearFormats();
-    if (headers && headers.length) {
-      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-      const headerRange = sheet.getRange(1, 1, 1, headers.length);
-      headerRange.setBackground("#0f172a");
-      headerRange.setFontColor("#ffffff");
-      headerRange.setFontWeight("bold");
+    if (width > 0) {
+      const headerRange = sheet.getRange(1, 1, 1, width);
+      headerRange.setValues([headers]);
+      headerRange
+        .setBackground("#0f172a")
+        .setFontColor("#ffffff")
+        .setFontFamily("Arial")
+        .setFontSize(10)
+        .setFontWeight("bold")
+        .setVerticalAlignment("middle")
+        .setHorizontalAlignment("left");
+      sheet.setRowHeight(1, 38);
       sheet.setFrozenRows(1);
+
+      if (cfg.colWidths) {
+        for (let c = 0; c < cfg.colWidths.length && c < width; c++) {
+          sheet.setColumnWidth(c + 1, cfg.colWidths[c]);
+        }
+      }
+      if (cfg.rightCols) {
+        cfg.rightCols.forEach(function(colIdx) {
+          sheet.getRange(1, colIdx, 1, 1).setHorizontalAlignment("right");
+        });
+      }
+      if (cfg.centerCols) {
+        cfg.centerCols.forEach(function(colIdx) {
+          sheet.getRange(1, colIdx, 1, 1).setHorizontalAlignment("center");
+        });
+      }
     }
   }
 
-  if (rows && rows.length) {
+  if (rows && rows.length && width > 0) {
     const startRow = appendOnly ? Math.max(2, sheet.getLastRow() + 1) : 2;
-    const width = headers.length;
     const normalized = rows.map(function(r) {
       const copy = r.slice(0, width);
       while (copy.length < width) copy.push("");
       return copy;
     });
-    sheet.getRange(startRow, 1, normalized.length, width).setValues(normalized);
 
-    if (moneyCols && moneyCols.length) {
-      const totalDataRows = sheet.getLastRow() - 1;
-      if (totalDataRows > 0) {
-        moneyCols.forEach(function(colIdx) {
-          sheet.getRange(2, colIdx, totalDataRows, 1).setNumberFormat("#,##0");
-        });
-      }
+    if (cfg.textCols && cfg.textCols.length) {
+      cfg.textCols.forEach(function(colIdx) {
+        sheet.getRange(startRow, colIdx, normalized.length, 1).setNumberFormat("@");
+      });
     }
+
+    sheet.getRange(startRow, 1, normalized.length, width).setValues(normalized);
+  }
+
+  const lastRow = sheet.getLastRow();
+  const totalDataRows = lastRow - 1;
+
+  if (totalDataRows > 0 && width > 0) {
+    const fullTableRange = sheet.getRange(1, 1, lastRow, width);
+    const dataRange = sheet.getRange(2, 1, totalDataRows, width);
+
+    dataRange
+      .setFontFamily("Arial")
+      .setFontSize(10)
+      .setFontColor("#0f172a")
+      .setVerticalAlignment("middle");
+
+    if (SpreadsheetApp.WrapStrategy) {
+      dataRange.setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+    }
+
+    if (totalDataRows <= 500) {
+      sheet.setRowHeightsForced(2, totalDataRows, 29);
+    }
+
+    const banding = fullTableRange.applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, true, false);
+    banding
+      .setHeaderRowColor("#0f172a")
+      .setFirstRowColor("#ffffff")
+      .setSecondRowColor("#f8fafc");
+
+    dataRange.setBorder(
+      false, false, true, false, false, true,
+      "#e2e8f0", SpreadsheetApp.BorderStyle.SOLID
+    );
+    sheet.getRange(1, 1, 1, width).setBorder(
+      null, null, true, null, false, false,
+      "#4f46e5", SpreadsheetApp.BorderStyle.SOLID_MEDIUM
+    );
+
+    if (cfg.dateCols) {
+      cfg.dateCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1)
+          .setNumberFormat("yyyy-mm-dd")
+          .setHorizontalAlignment("center");
+      });
+    }
+    if (cfg.centerCols) {
+      cfg.centerCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1).setHorizontalAlignment("center");
+      });
+    }
+    if (cfg.rightCols) {
+      cfg.rightCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1).setHorizontalAlignment("right");
+      });
+    }
+    if (cfg.countCols) {
+      cfg.countCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1)
+          .setNumberFormat('#,##0" trx"')
+          .setHorizontalAlignment("right");
+      });
+    }
+    if (cfg.moneyCols) {
+      cfg.moneyCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1)
+          .setNumberFormat(CURRENCY_FMT)
+          .setHorizontalAlignment("right");
+      });
+    }
+    if (cfg.boldCols) {
+      cfg.boldCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1).setFontWeight("bold");
+      });
+    }
+    if (cfg.mutedCols) {
+      cfg.mutedCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1).setFontColor("#64748b").setFontSize(9);
+      });
+    }
+    if (cfg.greenMoneyCols) {
+      cfg.greenMoneyCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1).setFontColor("#047857");
+      });
+    }
+    if (cfg.redMoneyCols) {
+      cfg.redMoneyCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1).setFontColor("#be123c");
+      });
+    }
+    if (cfg.highlightCols) {
+      cfg.highlightCols.forEach(function(colIdx) {
+        sheet.getRange(2, colIdx, totalDataRows, 1)
+          .setBackground("#eef2ff")
+          .setFontColor("#1e1b4b")
+          .setFontWeight("bold");
+      });
+    }
+
+    const rules = [];
+    if (cfg.typePillCol) {
+      const pillRange = sheet.getRange(2, cfg.typePillCol, totalDataRows, 1);
+      rules.push(
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenTextEqualTo("Pemasukan")
+          .setBackground("#dcfce7")
+          .setFontColor("#166534")
+          .setBold(true)
+          .setRanges([pillRange])
+          .build(),
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenTextEqualTo("Pengeluaran")
+          .setBackground("#ffe4e6")
+          .setFontColor("#9f1239")
+          .setBold(true)
+          .setRanges([pillRange])
+          .build(),
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenTextEqualTo("Piutang (Akan Diterima)")
+          .setBackground("#dcfce7")
+          .setFontColor("#166534")
+          .setBold(true)
+          .setRanges([pillRange])
+          .build(),
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenTextEqualTo("Utang (Harus Dibayar)")
+          .setBackground("#ffe4e6")
+          .setFontColor("#9f1239")
+          .setBold(true)
+          .setRanges([pillRange])
+          .build()
+      );
+    }
+
+    if (cfg.signedCol) {
+      const signedRange = sheet.getRange(2, cfg.signedCol, totalDataRows, 1);
+      rules.push(
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenNumberGreaterThanOrEqualTo(0)
+          .setBackground("#ecfdf5")
+          .setFontColor("#047857")
+          .setBold(true)
+          .setRanges([signedRange])
+          .build(),
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenNumberLessThan(0)
+          .setBackground("#fff1f2")
+          .setFontColor("#be123c")
+          .setBold(true)
+          .setRanges([signedRange])
+          .build()
+      );
+    }
+
+    if (cfg.outstandingCol) {
+      const outRange = sheet.getRange(2, cfg.outstandingCol, totalDataRows, 1);
+      rules.push(
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenNumberEqualTo(0)
+          .setBackground("#dcfce7")
+          .setFontColor("#166534")
+          .setBold(true)
+          .setRanges([outRange])
+          .build(),
+        SpreadsheetApp.newConditionalFormatRule()
+          .whenNumberGreaterThan(0)
+          .setBackground("#fef3c7")
+          .setFontColor("#92400e")
+          .setBold(true)
+          .setRanges([outRange])
+          .build()
+      );
+    }
+
+    if (rules.length) {
+      sheet.setConditionalFormatRules(rules);
+    }
+
+    fullTableRange.createFilter();
+
+    if (cfg.summaryFooter && !appendOnly) {
+      const footerRowIdx = lastRow + 1;
+      const sumTrx = rows.reduce(function(acc, r) { return acc + Number(r[2] || 0); }, 0);
+      const sumIn = rows.reduce(function(acc, r) { return acc + Number(r[3] || 0); }, 0);
+      const sumOut = rows.reduce(function(acc, r) { return acc + Number(r[4] || 0); }, 0);
+      const footerRange = sheet.getRange(footerRowIdx, 1, 1, 6);
+      footerRange.setValues([["TOTAL", "Akumulasi Seluruh Periode", sumTrx, sumIn, sumOut, sumIn - sumOut]]);
+      footerRange
+        .setBackground("#f1f5f9")
+        .setFontFamily("Arial")
+        .setFontSize(10)
+        .setFontWeight("bold")
+        .setVerticalAlignment("middle");
+      sheet.setRowHeight(footerRowIdx, 34);
+      sheet.getRange(footerRowIdx, 1, 1, 1).setHorizontalAlignment("center");
+      sheet.getRange(footerRowIdx, 3, 1, 1).setNumberFormat('#,##0" trx"').setHorizontalAlignment("right");
+      sheet.getRange(footerRowIdx, 4, 1, 3).setNumberFormat(CURRENCY_FMT).setHorizontalAlignment("right");
+      sheet.getRange(footerRowIdx, 4, 1, 1).setFontColor("#047857");
+      sheet.getRange(footerRowIdx, 5, 1, 1).setFontColor("#be123c");
+      sheet.getRange(footerRowIdx, 6, 1, 1).setFontColor(sumIn - sumOut >= 0 ? "#047857" : "#be123c");
+      footerRange.setBorder(true, false, true, false, false, false, "#94a3b8", SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+    }
+  }
+}
+
+function styleKpiCard(sheet, startRow, startCol, label, value, numFmt, accentHex, valueHex) {
+  const labelRange = sheet.getRange(startRow, startCol, 1, 2);
+  const valRange = sheet.getRange(startRow + 1, startCol, 1, 2);
+  const cardBox = sheet.getRange(startRow, startCol, 2, 2);
+
+  labelRange.merge();
+  valRange.merge();
+
+  cardBox.setBackground("#ffffff");
+  labelRange
+    .setValue(label)
+    .setFontColor("#475569")
+    .setFontSize(8)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("left");
+
+  valRange
+    .setValue(value)
+    .setFontColor(valueHex || "#0f172a")
+    .setFontSize(14)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("left");
+
+  if (numFmt) {
+    valRange.setNumberFormat(numFmt);
+  }
+
+  cardBox.setBorder(
+    true, true, true, true, false, false,
+    "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID
+  );
+  labelRange.setBorder(
+    true, null, null, null, false, false,
+    accentHex, SpreadsheetApp.BorderStyle.SOLID_MEDIUM
+  );
+}
+
+function renderExecutiveDashboard(ss, ringkasan, dompetTable, bulanTable) {
+  let sheet = ss.getSheetByName("Ringkasan");
+  if (!sheet) {
+    sheet = ss.insertSheet("Ringkasan", 0);
+  }
+
+  resetSheetDecorations(sheet);
+  sheet.getCharts().forEach(function(c) { sheet.removeChart(c); });
+
+  if (sheet.getMaxColumns() < 8) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), 8 - sheet.getMaxColumns());
+  }
+  if (sheet.getMaxRows() < 55) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), 55 - sheet.getMaxRows());
+  }
+
+  const canvasRows = Math.max(sheet.getMaxRows(), 55);
+  const canvasCols = Math.max(sheet.getMaxColumns(), 8);
+  const fullCanvas = sheet.getRange(1, 1, canvasRows, canvasCols);
+
+  fullCanvas.breakApart();
+  sheet.clearContents();
+  sheet.clearFormats();
+  sheet.setFrozenRows(0);
+  sheet.setTabColor("#4f46e5");
+  if (sheet.setHiddenGridlines) {
+    sheet.setHiddenGridlines(true);
+  }
+
+  fullCanvas
+    .setBackground("#f8fafc")
+    .setFontFamily("Arial")
+    .setFontColor("#0f172a")
+    .setVerticalAlignment("middle");
+
+  const widths = [26, 185, 155, 155, 160, 155, 165, 26];
+  for (let i = 0; i < widths.length; i++) {
+    sheet.setColumnWidth(i + 1, widths[i]);
+  }
+
+  const meta = (ringkasan && ringkasan.meta) || {};
+  const walletRows = (dompetTable && dompetTable.rows) || [];
+  const monthRows = (bulanTable && bulanTable.rows) || [];
+
+  sheet.setRowHeight(1, 18);
+  sheet.setRowHeight(2, 38);
+  sheet.setRowHeight(3, 26);
+  sheet.setRowHeight(4, 16);
+
+  const heroTitle = sheet.getRange(2, 2, 1, 6);
+  heroTitle.merge();
+  heroTitle
+    .setValue("  LAR FINANCE  ·  DASHBOARD & ARSIP KEUANGAN PRIBADI")
+    .setBackground("#0f172a")
+    .setFontColor("#ffffff")
+    .setFontSize(13)
+    .setFontWeight("bold");
+
+  const heroSub = sheet.getRange(3, 2, 1, 6);
+  heroSub.merge();
+  heroSub
+    .setValue(
+      "  Akun: " + (meta.userEmail || "-") +
+      "   |   Sinkron Terakhir: " + (meta.syncedAt || "-") +
+      "   |   Cakupan: Seluruh Histori Sejak Hari Pertama"
+    )
+    .setBackground("#1e293b")
+    .setFontColor("#cbd5e1")
+    .setFontSize(9);
+
+  sheet.setRowHeight(5, 22);
+  sheet.setRowHeight(6, 36);
+  styleKpiCard(sheet, 5, 2, "TOTAL SALDO DOMPET AKTIF", Number(meta.totalWalletBalance || 0), CURRENCY_FMT, "#4f46e5", "#0f172a");
+  styleKpiCard(sheet, 5, 4, "PEMASUKAN KUMULATIF", Number(meta.totalIncome || 0), CURRENCY_FMT, "#059669", "#047857");
+  styleKpiCard(sheet, 5, 6, "PENGELUARAN KUMULATIF", Number(meta.totalExpense || 0), CURRENCY_FMT, "#e11d48", "#be123c");
+
+  sheet.setRowHeight(7, 12);
+  sheet.setRowHeight(8, 22);
+  sheet.setRowHeight(9, 34);
+  const netVal = Number(meta.netCashflow || 0);
+  styleKpiCard(sheet, 8, 2, "NET CASHFLOW SEPANJANG WAKTU", netVal, CURRENCY_FMT, "#0284c7", netVal >= 0 ? "#047857" : "#be123c");
+  styleKpiCard(sheet, 8, 4, "TOTAL TRANSAKSI TERSIMPAN", Number(meta.txCount || 0), '#,##0" transaksi"', "#6366f1", "#0f172a");
+  styleKpiCard(
+    sheet, 8, 6,
+    "DOMPET & TRANSFER TERCATAT",
+    String(meta.walletCount || 0) + " dompet aktif  ·  " + String(meta.transferCount || 0) + " transfer",
+    null, "#0d9488", "#334155"
+  );
+
+  let cursor = 11;
+  sheet.setRowHeight(10, 18);
+
+  sheet.setRowHeight(cursor, 28);
+  const walletTitle = sheet.getRange(cursor, 2, 1, 6);
+  walletTitle.merge();
+  walletTitle
+    .setValue("POSISI SALDO PER DOMPET")
+    .setFontSize(10)
+    .setFontWeight("bold")
+    .setFontColor("#0f172a");
+  cursor += 1;
+
+  sheet.setRowHeight(cursor, 34);
+  const wHeader = sheet.getRange(cursor, 2, 1, 6);
+  wHeader.setValues([["Nama Dompet", "Saldo Awal", "Pemasukan", "Pengeluaran", "Net Transfer", "Saldo Saat Ini"]]);
+  wHeader
+    .setBackground("#0f172a")
+    .setFontColor("#ffffff")
+    .setFontSize(9)
+    .setFontWeight("bold");
+  sheet.getRange(cursor, 3, 1, 5).setHorizontalAlignment("right");
+  cursor += 1;
+
+  if (walletRows.length > 0) {
+    const mappedWallets = walletRows.map(function(w) {
+      return [
+        w[1] || "-",
+        Number(w[2] || 0),
+        Number(w[4] || 0),
+        Number(w[5] || 0),
+        Number(w[6] || 0) - Number(w[7] || 0),
+        Number(w[3] || 0)
+      ];
+    });
+    const wDataRange = sheet.getRange(cursor, 2, mappedWallets.length, 6);
+    wDataRange.setValues(mappedWallets).setFontSize(10);
+    sheet.setRowHeightsForced(cursor, mappedWallets.length, 28);
+
+    for (let r = 0; r < mappedWallets.length; r++) {
+      sheet.getRange(cursor + r, 2, 1, 6).setBackground(r % 2 === 0 ? "#ffffff" : "#f1f5f9");
+    }
+    sheet.getRange(cursor, 2, mappedWallets.length, 1).setFontWeight("bold");
+    sheet.getRange(cursor, 3, mappedWallets.length, 5).setNumberFormat(CURRENCY_FMT).setHorizontalAlignment("right");
+    sheet.getRange(cursor, 4, mappedWallets.length, 1).setFontColor("#047857");
+    sheet.getRange(cursor, 5, mappedWallets.length, 1).setFontColor("#be123c");
+    sheet.getRange(cursor, 7, mappedWallets.length, 1).setBackground("#eef2ff").setFontColor("#1e1b4b").setFontWeight("bold");
+    wDataRange.setBorder(true, true, true, true, false, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+    cursor += mappedWallets.length;
+  } else {
+    const emptyW = sheet.getRange(cursor, 2, 1, 6);
+    emptyW.merge().setValue("Belum ada data dompet.").setBackground("#ffffff").setFontColor("#64748b").setFontSize(9);
+    sheet.setRowHeight(cursor, 28);
+    cursor += 1;
+  }
+
+  sheet.setRowHeight(cursor, 18);
+  cursor += 1;
+
+  sheet.setRowHeight(cursor, 28);
+  const mTitle = sheet.getRange(cursor, 2, 1, 6);
+  mTitle.merge();
+  mTitle
+    .setValue("RINGKASAN ARUS KAS BULANAN (MAKS. 12 PERIODE TERBARU)")
+    .setFontSize(10)
+    .setFontWeight("bold")
+    .setFontColor("#0f172a");
+  cursor += 1;
+
+  sheet.setRowHeight(cursor, 34);
+  const mHeader = sheet.getRange(cursor, 2, 1, 6);
+  mHeader.setValues([["Periode", "Bulan", "Transaksi", "Pemasukan", "Pengeluaran", "Net Bulanan"]]);
+  mHeader
+    .setBackground("#0f172a")
+    .setFontColor("#ffffff")
+    .setFontSize(9)
+    .setFontWeight("bold");
+  sheet.getRange(cursor, 2, 1, 1).setHorizontalAlignment("center");
+  sheet.getRange(cursor, 4, 1, 4).setHorizontalAlignment("right");
+  cursor += 1;
+
+  const recentMonths = monthRows.slice(0, 12);
+  if (recentMonths.length > 0) {
+    sheet.getRange(cursor, 2, recentMonths.length, 1).setNumberFormat("@");
+    const mDataRange = sheet.getRange(cursor, 2, recentMonths.length, 6);
+    mDataRange.setValues(recentMonths).setFontSize(10);
+    sheet.setRowHeightsForced(cursor, recentMonths.length, 28);
+
+    for (let r = 0; r < recentMonths.length; r++) {
+      sheet.getRange(cursor + r, 2, 1, 6).setBackground(r % 2 === 0 ? "#ffffff" : "#f1f5f9");
+    }
+    sheet.getRange(cursor, 2, recentMonths.length, 1).setHorizontalAlignment("center").setFontColor("#475569");
+    sheet.getRange(cursor, 3, recentMonths.length, 1).setFontWeight("bold");
+    sheet.getRange(cursor, 4, recentMonths.length, 1).setNumberFormat('#,##0" trx"').setHorizontalAlignment("right");
+    sheet.getRange(cursor, 5, recentMonths.length, 3).setNumberFormat(CURRENCY_FMT).setHorizontalAlignment("right");
+    sheet.getRange(cursor, 5, recentMonths.length, 1).setFontColor("#047857");
+    sheet.getRange(cursor, 6, recentMonths.length, 1).setFontColor("#be123c");
+
+    const netDashRange = sheet.getRange(cursor, 7, recentMonths.length, 1);
+    sheet.setConditionalFormatRules([
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenNumberGreaterThanOrEqualTo(0)
+        .setBackground("#ecfdf5")
+        .setFontColor("#047857")
+        .setBold(true)
+        .setRanges([netDashRange])
+        .build(),
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenNumberLessThan(0)
+        .setBackground("#fff1f2")
+        .setFontColor("#be123c")
+        .setBold(true)
+        .setRanges([netDashRange])
+        .build()
+    ]);
+    mDataRange.setBorder(true, true, true, true, false, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+    cursor += recentMonths.length;
+
+    try {
+      const perBulanSheet = ss.getSheetByName("Per_Bulan");
+      if (perBulanSheet && recentMonths.length >= 1) {
+        sheet.setRowHeight(cursor, 18);
+        const chartRow = cursor + 1;
+        const chartRowsCount = recentMonths.length + 1;
+        const chart = sheet.newChart()
+          .asColumnChart()
+          .addRange(perBulanSheet.getRange(1, 2, chartRowsCount, 1))
+          .addRange(perBulanSheet.getRange(1, 4, chartRowsCount, 2))
+          .setNumHeaders(1)
+          .setPosition(chartRow, 2, 0, 0)
+          .setOption("title", "Perbandingan Pemasukan vs Pengeluaran Bulanan")
+          .setOption("colors", ["#059669", "#e11d48"])
+          .setOption("backgroundColor", "#ffffff")
+          .setOption("legend", { position: "top" })
+          .setOption("width", 975)
+          .setOption("height", 300)
+          .build();
+        sheet.insertChart(chart);
+      }
+    } catch (chartErr) {
+      // Abaikan jika pembuatan grafik opsional tidak didukung di perangkat tertentu.
+    }
+  } else {
+    const emptyM = sheet.getRange(cursor, 2, 1, 6);
+    emptyM.merge().setValue("Belum ada histori transaksi bulanan.").setBackground("#ffffff").setFontColor("#64748b").setFontSize(9);
+    sheet.setRowHeight(cursor, 28);
   }
 }
 
@@ -175,14 +690,92 @@ function readSheetObjects(ss, tabName) {
   const headers = values[0];
   const out = [];
   for (let r = 1; r < values.length; r++) {
+    const rowVals = values[r];
+    const hasData = rowVals.some(function(cell) { return String(cell || "").trim() !== ""; });
+    if (!hasData) continue;
     const obj = {};
     for (let c = 0; c < headers.length; c++) {
-      obj[headers[c]] = values[r][c];
+      obj[headers[c]] = rowVals[c];
     }
     out.push(obj);
   }
   return out;
 }
+
+const SHEET_SPECS = {
+  Transaksi: {
+    tabColor: "#059669",
+    colWidths: [76, 112, 145, 120, 88, 155, 110, 145, 265, 150, 130, 165, 110, 175],
+    dateCols: [2],
+    centerCols: [1, 4, 5],
+    rightCols: [10],
+    moneyCols: [10],
+    boldCols: [8, 10],
+    mutedCols: [1, 5, 7, 13, 14],
+    typePillCol: 4
+  },
+  Per_Bulan: {
+    tabColor: "#0284c7",
+    colWidths: [105, 170, 140, 165, 165, 175],
+    textCols: [1],
+    centerCols: [1],
+    rightCols: [3, 4, 5, 6],
+    countCols: [3],
+    moneyCols: [4, 5, 6],
+    boldCols: [2, 6],
+    greenMoneyCols: [4],
+    redMoneyCols: [5],
+    signedCol: 6,
+    summaryFooter: true
+  },
+  Dompet: {
+    tabColor: "#0f172a",
+    colWidths: [115, 165, 150, 165, 155, 155, 150, 150, 175],
+    rightCols: [3, 4, 5, 6, 7, 8],
+    moneyCols: [3, 4, 5, 6, 7, 8],
+    boldCols: [2, 4],
+    mutedCols: [1, 9],
+    greenMoneyCols: [5],
+    redMoneyCols: [6],
+    highlightCols: [4]
+  },
+  Transfer: {
+    tabColor: "#7c3aed",
+    colWidths: [100, 112, 110, 155, 110, 155, 155, 240, 175],
+    dateCols: [2],
+    centerCols: [1],
+    rightCols: [7],
+    moneyCols: [7],
+    boldCols: [4, 6, 7],
+    mutedCols: [1, 3, 5, 9],
+    redMoneyCols: [4],
+    greenMoneyCols: [6]
+  },
+  Rekonsiliasi: {
+    tabColor: "#0d9488",
+    colWidths: [90, 112, 110, 155, 155, 155, 155, 240, 175],
+    dateCols: [2],
+    centerCols: [1],
+    rightCols: [5, 6, 7],
+    moneyCols: [5, 6, 7],
+    boldCols: [4, 6, 7],
+    mutedCols: [1, 3, 9],
+    signedCol: 7
+  },
+  Utang_Piutang: {
+    tabColor: "#e11d48",
+    colWidths: [90, 185, 175, 155, 155, 165, 120, 240],
+    dateCols: [7],
+    centerCols: [1, 2],
+    rightCols: [4, 5, 6],
+    moneyCols: [4, 5, 6],
+    boldCols: [3, 6],
+    mutedCols: [1],
+    greenMoneyCols: [5],
+    typePillCol: 2,
+    outstandingCol: 6
+  }
+};
 
 function doPost(e) {
   try {
@@ -206,33 +799,29 @@ function doPost(e) {
       const isFirstChunk = !body.chunkIndex || body.chunkIndex === 0;
       const tables = body.tables || {};
 
-      if (isFirstChunk && tables.Ringkasan) {
-        writeSheetTable(ss, "Ringkasan", tables.Ringkasan.headers, tables.Ringkasan.rows, [2], false);
+      if (isFirstChunk && tables.Ringkasan && !ss.getSheetByName("Ringkasan")) {
+        ss.insertSheet("Ringkasan", 0);
       }
       if (tables.Transaksi) {
-        writeSheetTable(
-          ss,
-          "Transaksi",
-          tables.Transaksi.headers,
-          tables.Transaksi.rows,
-          [10],
-          !isFirstChunk
-        );
+        writeSheetTable(ss, "Transaksi", tables.Transaksi.headers, tables.Transaksi.rows, SHEET_SPECS.Transaksi, !isFirstChunk);
       }
       if (isFirstChunk && tables.Per_Bulan) {
-        writeSheetTable(ss, "Per_Bulan", tables.Per_Bulan.headers, tables.Per_Bulan.rows, [4, 5, 6], false);
+        writeSheetTable(ss, "Per_Bulan", tables.Per_Bulan.headers, tables.Per_Bulan.rows, SHEET_SPECS.Per_Bulan, false);
       }
       if (isFirstChunk && tables.Dompet) {
-        writeSheetTable(ss, "Dompet", tables.Dompet.headers, tables.Dompet.rows, [3, 4, 5, 6, 7, 8], false);
+        writeSheetTable(ss, "Dompet", tables.Dompet.headers, tables.Dompet.rows, SHEET_SPECS.Dompet, false);
       }
       if (isFirstChunk && tables.Transfer) {
-        writeSheetTable(ss, "Transfer", tables.Transfer.headers, tables.Transfer.rows, [7], false);
+        writeSheetTable(ss, "Transfer", tables.Transfer.headers, tables.Transfer.rows, SHEET_SPECS.Transfer, false);
       }
       if (isFirstChunk && tables.Rekonsiliasi) {
-        writeSheetTable(ss, "Rekonsiliasi", tables.Rekonsiliasi.headers, tables.Rekonsiliasi.rows, [5, 6, 7], false);
+        writeSheetTable(ss, "Rekonsiliasi", tables.Rekonsiliasi.headers, tables.Rekonsiliasi.rows, SHEET_SPECS.Rekonsiliasi, false);
       }
       if (isFirstChunk && tables.Utang_Piutang) {
-        writeSheetTable(ss, "Utang_Piutang", tables.Utang_Piutang.headers, tables.Utang_Piutang.rows, [4, 5, 6], false);
+        writeSheetTable(ss, "Utang_Piutang", tables.Utang_Piutang.headers, tables.Utang_Piutang.rows, SHEET_SPECS.Utang_Piutang, false);
+      }
+      if (isFirstChunk && tables.Ringkasan) {
+        renderExecutiveDashboard(ss, tables.Ringkasan, tables.Dompet, tables.Per_Bulan);
       }
 
       SpreadsheetApp.flush();
@@ -406,6 +995,18 @@ export function buildFullSheetsTables({
       Ringkasan: {
         headers: ['Metrik', 'Nilai'],
         rows: summaryRows,
+        meta: {
+          userEmail: userEmail || '-',
+          syncedAt: format(syncedAt, 'yyyy-MM-dd HH:mm:ss'),
+          txCount: transactions.length,
+          totalIncome,
+          totalExpense,
+          netCashflow: totalIncome - totalExpense,
+          totalWalletBalance,
+          walletCount: calculatedWallets.length,
+          transferCount: transfers.length,
+          debtCount: debts.length,
+        },
       },
       Transaksi: {
         headers: [
@@ -605,10 +1206,15 @@ export async function syncAllHistoryToGoogleSheets({
   };
 }
 
-const cleanNumeric = (raw) => {
-  const cleaned = String(raw ?? '').replace(/[^\d-]/g, '');
+export const cleanNumeric = (raw) => {
+  const str = String(raw ?? '').trim();
+  if (!str || str === '-') return 0;
+  const isParenNegative = /^\(.*\)$/.test(str);
+  const cleaned = str.replace(/[^\d-]/g, '');
+  if (!cleaned || cleaned === '-') return 0;
   const num = Number(cleaned);
-  return Number.isFinite(num) ? num : 0;
+  if (!Number.isFinite(num)) return 0;
+  return isParenNegative && num > 0 ? -num : num;
 };
 
 export async function restoreFromGoogleSheets({ supabase, user, configOverride = null } = {}) {

@@ -356,16 +356,33 @@ export default function GoogleSheetsSyncV38() {
               className="text-indigo-600 dark:text-indigo-300 shrink-0 transition-transform group-open:rotate-90"
             />
             <FileSpreadsheet size={18} className="text-indigo-600 dark:text-indigo-300 shrink-0" aria-hidden="true" />
-            <span>Panduan pasang 1 menit & kode Google Apps Script</span>
+            <span>
+              {isConnected
+                ? 'Kode Apps Script V2 (Dashboard rapi, tabel berwarna & grafik otomatis)'
+                : 'Panduan pasang 1 menit & kode Google Apps Script'}
+            </span>
           </summary>
 
           <div className="mt-4 pt-5 border-t border-slate-200/70 dark:border-white/10 space-y-4">
-            <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-              <li>Buka <a href="https://sheets.new" target="_blank" rel="noopener noreferrer" className="font-semibold text-indigo-700 dark:text-indigo-300 underline hover:text-indigo-800">sheets.new</a> di Google Drive pribadimu dan beri nama bebas (misalnya <strong>Arsip Lar Finance</strong>).</li>
-              <li>Di menu atas Spreadsheet, klik <strong>Extensions &gt; Apps Script</strong>, hapus kode bawaan <code>myFunction</code>, lalu tempel kode di bawah ini (token keamananmu sudah terisi otomatis di dalamnya).</li>
-              <li>Klik tombol biru <strong>Deploy &gt; New deployment</strong>, pilih tipe <strong>Web app</strong>, atur <em>Execute as</em> ke <strong>Me</strong>, dan atur <em>Who has access</em> ke <strong>Anyone</strong>, lalu klik <strong>Deploy</strong> dan berikan izin akses Spreadsheet.</li>
-              <li>Salin <strong>Web app URL</strong> berakhiran <code>/exec</code>, tempel ke kolom form di bawah, lalu tekan <strong>Hubungkan &amp; kirim seluruh histori</strong>.</li>
-            </ol>
+            {isConnected ? (
+              <div className="rounded-2xl bg-indigo-500/10 border border-indigo-500/20 p-4 text-xs sm:text-sm text-slate-700 dark:text-slate-200 space-y-1.5 leading-relaxed">
+                <p className="font-semibold text-indigo-700 dark:text-indigo-300">
+                  Cara memperbarui tampilan Spreadsheet tanpa mengubah URL &amp; koneksi:
+                </p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>Klik <strong>Salin kode Apps Script</strong> di bawah, lalu buka tab editor <strong>Apps Script (Kode.gs)</strong> milikmu, hapus isi lama, tempel kode baru ini, dan simpan (<code>Ctrl+S</code>).</li>
+                  <li>Di kanan atas Apps Script, klik <strong>Terapkan &gt; Kelola penerapan</strong>, klik ikon <strong>Pensil (Edit)</strong>, ubah bagian <em>Versi</em> ke <strong>Versi baru</strong>, lalu klik <strong>Terapkan</strong>.</li>
+                  <li>URL Web App kamu tetap sama persis. Cukup klik tombol hijau <strong>Sinkronkan semua sekarang</strong> di atas untuk langsung menerapkan desain baru.</li>
+                </ol>
+              </div>
+            ) : (
+              <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                <li>Buka <a href="https://sheets.new" target="_blank" rel="noopener noreferrer" className="font-semibold text-indigo-700 dark:text-indigo-300 underline hover:text-indigo-800">sheets.new</a> di Google Drive pribadimu dan beri nama bebas (misalnya <strong>Arsip Lar Finance</strong>).</li>
+                <li>Di menu atas Spreadsheet, klik <strong>Extensions &gt; Apps Script</strong>, hapus kode bawaan <code>myFunction</code>, lalu tempel kode di bawah ini (token keamananmu sudah terisi otomatis di dalamnya).</li>
+                <li>Klik tombol biru <strong>Deploy &gt; New deployment</strong>, pilih tipe <strong>Web app</strong>, atur <em>Execute as</em> ke <strong>Me</strong>, dan atur <em>Who has access</em> ke <strong>Anyone</strong>, lalu klik <strong>Deploy</strong> dan berikan izin akses Spreadsheet.</li>
+                <li>Salin <strong>Web app URL</strong> berakhiran <code>/exec</code>, tempel ke kolom form di bawah, lalu tekan <strong>Hubungkan &amp; kirim seluruh histori</strong>.</li>
+              </ol>
+            )}
 
             <div className="rounded-2xl bg-slate-900 text-slate-100 p-4 border border-white/10">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
