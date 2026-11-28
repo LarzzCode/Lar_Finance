@@ -1,0 +1,55 @@
+import {
+  Baby,
+  Briefcase,
+  Car,
+  Coffee,
+  Dumbbell,
+  Gamepad2,
+  Gift,
+  GraduationCap,
+  HeartHandshake,
+  HeartPulse,
+  HelpCircle,
+  Home,
+  LayoutGrid,
+  Music,
+  Plane,
+  Scissors,
+  ShoppingCart,
+  Smartphone,
+  Users,
+  Utensils,
+  Wallet,
+  WandSparkles,
+  Wifi,
+} from 'lucide-react';
+
+export const CATEGORY_ICON_MAP = {
+  Utensils,
+  HeartPulse,
+  GraduationCap,
+  Wifi,
+  Users,
+  HeartHandshake,
+  ShoppingCart,
+  Sparkles: WandSparkles,
+  Car,
+  LayoutGrid,
+  Briefcase,
+  Gift,
+  Wallet,
+  Coffee,
+  Dumbbell,
+  Gamepad2,
+  Home,
+  Music,
+  Plane,
+  Smartphone,
+  Scissors,
+  Baby,
+};
+
+export default function CategoryIcon({ name, size = 18, fallback: Fallback = HelpCircle, className = '' }) {
+  const Icon = CATEGORY_ICON_MAP[name] || Fallback;
+  return <Icon size={size} className={className} aria-hidden="true" />;
+}

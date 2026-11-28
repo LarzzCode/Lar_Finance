@@ -6,102 +6,44 @@ import {
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
-  Baby,
-  Briefcase,
   CalendarDays,
   Camera,
-  Car,
   Check,
-  Coffee,
-  Dumbbell,
-  Gamepad2,
-  Gift,
-  GraduationCap,
   Hash,
-  HeartHandshake,
-  HeartPulse,
-  HelpCircle,
-  Home,
-  LayoutGrid,
   ListChecks,
   Maximize2,
   MinusCircle,
-  Music,
   NotebookPen,
-  Plane,
   PlusCircle,
   ReceiptText,
-  Scissors,
-  ShoppingCart,
-  Smartphone,
   SplitSquareHorizontal,
   Tags,
   Trash2,
   Upload,
-  Users,
-  Utensils,
-  Wallet,
   WalletCards,
   WandSparkles,
-  Wifi,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import {
   calculateWalletBalances,
+  computeCategoryFrequencies,
   fetchAllUserRows,
   findMatchingRule,
   loadAccessibleCategories,
+  parseUserTagsInput,
   rupiah,
   withReceiptTag,
 } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
+import CategoryIcon from '../components/CategoryIcon';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
 
-const ICON_MAP = {
-  Utensils,
-  HeartPulse,
-  GraduationCap,
-  Wifi,
-  Users,
-  HeartHandshake,
-  ShoppingCart,
-  Sparkles: WandSparkles,
-  Car,
-  LayoutGrid,
-  Briefcase,
-  Gift,
-  Wallet,
-  Coffee,
-  Dumbbell,
-  Gamepad2,
-  Home,
-  Music,
-  Plane,
-  Smartphone,
-  Scissors,
-  Baby,
-};
-
-const DynamicIcon = ({ name, size = 20 }) => {
-  const Icon = ICON_MAP[name] || HelpCircle;
-  return <Icon size={size} aria-hidden="true" />;
-};
-
 const newSplitRow = () => ({ category_id: '', amount: '', label: '' });
-
-const parseTags = (value) =>
-  [...new Set(
-    String(value || '')
-      .split(',')
-      .map((tag) => tag.trim().replace(/^#/, ''))
-      .filter(Boolean)
-      .map((tag) => tag.slice(0, 40))
-  )];
 
 export default function InputDataV36() {
   const { user } = useAuth();
@@ -180,12 +122,7 @@ export default function InputDataV36() {
     }
 
     const txData = txRes.data || [];
-    const freq = {};
-    txData.forEach((tx) => {
-      if (tx.category_id) {
-        freq[tx.category_id] = (freq[tx.category_id] || 0) + 1;
-      }
-    });
+    const freq = computeCategoryFrequencies(txData);
 
     const calculated = calculateWalletBalances(
       walletRes.data || [],
@@ -481,7 +418,7 @@ export default function InputDataV36() {
       }
     }
 
-    const finalTags = withReceiptTag(parseTags(tagsText), receiptRef);
+    const finalTags = withReceiptTag(parseUserTagsInput(tagsText), receiptRef);
     let rowsToInsert = [];
 
     if (splitMode) {
@@ -1019,7 +956,7 @@ export default function InputDataV36() {
                                   : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                                 : 'bg-slate-500/[.08] text-slate-600 dark:text-slate-300'
                             }`}>
-                              <DynamicIcon name={category.icon} size={18} />
+                              <CategoryIcon name={category.icon} size={18} />
                             </div>
                             <p className="font-semibold text-sm truncate">{category.name}</p>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 
 import {
   calculateWalletBalances,
+  computeCategoryFrequencies,
   extractReceiptRef,
   fetchAllUserRows,
+  mergeEditedTransactionTags,
+  parseUserTagsInput,
   rupiah,
   rupiahPlain,
   setGlobalStealthMode,
@@ -156,6 +159,24 @@ describe('Stealth Mode & Receipt System Tags', () => {
     const tags = withReceiptTag(['bulanan', 'bill:9'], 'https://example.com/r1.webp');
     assert.deepEqual(visibleUserTags(tags), ['bulanan']);
     assert.equal(extractReceiptRef(tags), 'https://example.com/r1.webp');
+
+    // Editing user tags preserves internal bill:* tags while updating/clearing receipt:* tags.
+    assert.deepEqual(
+      parseUserTagsInput('#kuliah, motor, #kuliah, receipt:fake, bill:fake'),
+      ['kuliah', 'motor']
+    );
+    assert.deepEqual(
+      mergeEditedTransactionTags(['lama', 'bill:42', 'receipt:old.webp'], 'baru, #hemat', 'new.webp'),
+      ['baru', 'hemat', 'bill:42', 'receipt:new.webp']
+    );
+    assert.deepEqual(
+      mergeEditedTransactionTags(['lama', 'bill:42', 'receipt:old.webp'], 'baru', ''),
+      ['baru', 'bill:42']
+    );
+    assert.deepEqual(
+      computeCategoryFrequencies([{ category_id: 2 }, { category_id: 5 }, { category_id: 2 }]),
+      { 2: 2, 5: 1 }
+    );
   });
 });
 

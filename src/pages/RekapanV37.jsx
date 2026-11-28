@@ -22,7 +22,6 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
-  Trash2,
   Upload,
   WalletCards,
   X,
@@ -34,9 +33,18 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
-import { extractReceiptRef, fetchAllUserRows, loadAccessibleCategories, rupiah, visibleUserTags, withReceiptTag } from '../lib/financeDataV35';
+import {
+  calculateWalletBalances,
+  extractReceiptRef,
+  fetchAllUserRows,
+  loadAccessibleCategories,
+  rupiah,
+  visibleUserTags,
+} from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import CategoryIcon from '../components/CategoryIcon';
 import NativeModalDialog from '../components/NativeModalDialog';
+import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 
 const getGroupMeta = (dateString, timeframe) => {
   const d = parseISO(dateString);
@@ -94,6 +102,7 @@ export default function RekapanV37() {
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [wallets, setWallets] = useState([]);
+  const [rules, setRules] = useState([]);
   const [query, setQuery] = useState('');
   const [timeframe, setTimeframe] = useState('month'); // 'month' | 'week' | 'day'
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'expense' | 'income'
@@ -105,7 +114,6 @@ export default function RekapanV37() {
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
-  const [editForm, setEditForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [showCharts, setShowCharts] = useState(false);
@@ -183,22 +191,6 @@ export default function RekapanV37() {
     });
   };
 
-  const removeReceiptFromSelected = async () => {
-    if (!selected) return;
-    const updatedTags = withReceiptTag(selected.tags || '', '');
-    setSaving(true);
-    const { error } = await supabase
-      .from('transactions')
-      .update({ tags: updatedTags })
-      .eq('id', selected.id)
-      .eq('user_id', user.id);
-    setSaving(false);
-    if (error) return toast.error(error.message);
-    setSelected({ ...selected, tags: updatedTags });
-    toast.success('Lampiran bukti struk dilepas');
-    load();
-  };
-
   const changeWalletFilter = (nextWalletId) => {
     setWalletFilter(nextWalletId);
     const nextParams = new URLSearchParams(searchParams);
@@ -239,24 +231,46 @@ export default function RekapanV37() {
     if (!user) return;
     setLoading(true);
 
-    const [txRes, catRes, walletRes] = await Promise.all([
+    const [txRes, catRes, walletRes, transferRes, adjustmentRes, ruleRes] = await Promise.all([
       fetchAllUserRows(() =>
         supabase.from('transactions')
-          .select('id, amount, transaction_date, description, category_id, wallet_id, payment_method, created_at, tags, categories(name, type), wallets(name)')
+          .select('id, amount, transaction_date, description, category_id, wallet_id, payment_method, split_group_id, created_at, tags, categories(name, type, icon), wallets(name)')
           .eq('user_id', user.id)
           .order('transaction_date', { ascending: false })
           .order('created_at', { ascending: false })
       ),
       loadAccessibleCategories(supabase, user.id),
       supabase.from('wallets').select('*').eq('user_id', user.id).order('name'),
+      fetchAllUserRows(() =>
+        supabase.from('transfers')
+          .select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at')
+          .eq('user_id', user.id)
+      ),
+      supabase.from('wallet_adjustments')
+        .select('amount, wallet_id, adjustment_date, actual_balance, created_at')
+        .eq('user_id', user.id),
+      supabase.from('category_rules')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .order('priority'),
     ]);
 
-    const error = txRes.error || catRes.error || walletRes.error;
+    const error = txRes.error || catRes.error || walletRes.error || transferRes.error || adjustmentRes.error;
     if (error) toast.error(error.message || 'Gagal memuat laporan');
 
-    setTransactions(txRes.data || []);
+    const txRows = txRes.data || [];
+    const enrichedWallets = calculateWalletBalances(
+      walletRes.data || [],
+      txRows,
+      transferRes.data || [],
+      adjustmentRes.data || [],
+    );
+
+    setTransactions(txRows);
     setCategories(catRes.data || []);
-    setWallets(walletRes.data || []);
+    setWallets(enrichedWallets);
+    setRules(ruleRes.data || []);
     setLoading(false);
   };
 
@@ -424,75 +438,12 @@ export default function RekapanV37() {
     return [...groupedTransactions].slice(0, limit).reverse();
   }, [groupedTransactions, timeframe]);
 
-  const editCategories = useMemo(() => {
-    const transactionType = selected?.categories?.type;
-    if (!transactionType) return categories;
-    return categories.filter((category) => category.type === transactionType);
-  }, [categories, selected]);
-
   const openEdit = (tx) => {
     setSelected(tx);
-    setEditForm({
-      amount: String(tx.amount || ''),
-      description: tx.description || '',
-      date: tx.transaction_date,
-      category_id: String(tx.category_id || ''),
-      wallet_id: String(tx.wallet_id || ''),
-    });
   };
 
   const closeEdit = () => {
     setSelected(null);
-    setEditForm(null);
-  };
-
-  const saveEdit = async (event) => {
-    event.preventDefault();
-
-    const amount = Number(editForm.amount || 0);
-    if (!Number.isFinite(amount) || amount <= 0) return toast.error('Nominal harus lebih dari 0');
-
-    const category = categories.find((item) => String(item.id) === String(editForm.category_id));
-    const wallet = wallets.find((item) => String(item.id) === String(editForm.wallet_id));
-    const transactionType = selected?.categories?.type;
-    if (!category || !wallet) return toast.error('Kategori atau dompet tidak valid');
-    if (transactionType && category.type !== transactionType) {
-      return toast.error(
-        transactionType === 'income'
-          ? 'Transaksi pemasukan hanya boleh memakai kategori pemasukan'
-          : 'Transaksi pengeluaran hanya boleh memakai kategori pengeluaran'
-      );
-    }
-
-    setSaving(true);
-    const { error } = await supabase.from('transactions').update({
-      amount,
-      description: editForm.description.trim() || (category.type === 'income' ? 'Pemasukan' : 'Pengeluaran'),
-      transaction_date: editForm.date,
-      category_id: category.id,
-      wallet_id: wallet.id,
-      payment_method: wallet.name,
-    }).eq('id', selected.id).eq('user_id', user.id);
-    setSaving(false);
-
-    if (error) return toast.error(error.message);
-
-    toast.success('Transaksi diperbarui');
-    triggerAutoSheetsSync(supabase, user);
-    closeEdit();
-    load();
-  };
-
-  const remove = async () => {
-    if (!selected || !window.confirm('Pindahkan transaksi ini ke Trash? Kamu masih bisa memulihkannya selama 30 hari.')) return;
-
-    const { error } = await supabase.rpc('trash_transaction', { p_transaction_id: selected.id });
-    if (error) return toast.error(error.message);
-
-    toast.success('Transaksi dipindahkan ke Trash');
-    triggerAutoSheetsSync(supabase, user);
-    closeEdit();
-    load();
   };
 
   const exportExcel = async () => {
@@ -1063,11 +1014,24 @@ export default function RekapanV37() {
                             className="py-1 flex items-center justify-between gap-3 text-left min-w-0 flex-1"
                           >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${income ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-500'}`}>
-                                {income ? <ArrowUpRight size={17} aria-hidden="true" /> : <ArrowDownRight size={17} aria-hidden="true" />}
+                              <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${income ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-300'}`}>
+                                <CategoryIcon
+                                  name={tx.categories?.icon}
+                                  fallback={income ? ArrowUpRight : ArrowDownRight}
+                                  size={17}
+                                />
                               </div>
                               <div className="min-w-0 flex-1">
-                                <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">
+                                    {tx.description || tx.categories?.name || 'Transaksi'}
+                                  </p>
+                                  {tx.split_group_id && (
+                                    <span className="shrink-0 text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/12 px-1.5 py-0.5 rounded-md">
+                                      Split
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                                   {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
                                 </p>
@@ -1195,82 +1159,23 @@ export default function RekapanV37() {
         </section>
       </div>
 
-      <AnimatePresence>
-        {selected && editForm && (
-          <div className="fixed inset-0 z-[95] bg-slate-950/35 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <motion.div initial={{ opacity: 0, y: 28 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 28 }} className="lf-mobile-sheet liquid-nav w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] p-6 md:p-7 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.14em] font-medium text-slate-400">Edit transaksi</p>
-                  <h3 className="text-xl font-semibold mt-1">{selected.description || 'Transaksi'}</h3>
-                </div>
-                <button onClick={closeEdit} className="liquid-nav-pill w-9 h-9 rounded-full flex items-center justify-center"><X size={16} /></button>
-              </div>
-
-              <form onSubmit={saveEdit} className="space-y-4">
-                <label className="block">
-                  <span className="text-[10px] uppercase tracking-wide font-medium text-slate-400">Nominal</span>
-                  <input required min="1" type="number" value={editForm.amount} onChange={(event) => setEditForm({ ...editForm, amount: event.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none" />
-                </label>
-                <label className="block">
-                  <span className="text-[10px] uppercase tracking-wide font-medium text-slate-400">Tanggal</span>
-                  <input required type="date" value={editForm.date} onChange={(event) => setEditForm({ ...editForm, date: event.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none" />
-                </label>
-                <label className="block">
-                  <span className="text-[10px] uppercase tracking-wide font-medium text-slate-400">Kategori</span>
-                  <select required value={editForm.category_id} onChange={(event) => setEditForm({ ...editForm, category_id: event.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none">
-                    {editCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-[10px] uppercase tracking-wide font-medium text-slate-400">Dompet</span>
-                  <select required value={editForm.wallet_id} onChange={(event) => setEditForm({ ...editForm, wallet_id: event.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none">
-                    {wallets.map((wallet) => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-[10px] uppercase tracking-wide font-medium text-slate-400">Catatan</span>
-                  <textarea rows={3} value={editForm.description} onChange={(event) => setEditForm({ ...editForm, description: event.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none resize-none" />
-                </label>
-                {extractReceiptRef(selected.tags) && (
-                  <div className="rounded-2xl bg-indigo-500/[.07] border border-indigo-500/15 p-3.5 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openReceiptViewer(selected)}
-                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 inline-flex items-center gap-1.5"
-                    >
-                      <ReceiptText size={15} aria-hidden="true" />
-                      Lihat foto bukti struk
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={removeReceiptFromSelected}
-                      className="text-xs font-medium text-rose-500 hover:underline"
-                    >
-                      Lepas bukti
-                    </button>
-                  </div>
-                )}
-                <div className="grid grid-cols-[.65fr_1.35fr] gap-3 pt-2">
-                  <button type="button" onClick={remove} className="h-12 rounded-2xl bg-rose-500/10 text-rose-500 font-medium text-sm inline-flex items-center justify-center gap-2">
-                    <Trash2 size={15} /> Trash
-                  </button>
-                  <button disabled={saving} type="submit" className="liquid-primary h-12 rounded-2xl text-white font-semibold text-sm disabled:opacity-60">
-                    {saving ? 'Menyimpan…' : 'Simpan perubahan'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <TransactionEditDialogV38
+        open={Boolean(selected)}
+        transaction={selected}
+        allTransactions={transactions}
+        categories={categories}
+        wallets={wallets}
+        rules={rules}
+        user={user}
+        onClose={closeEdit}
+        onSaved={load}
+        onOpenReceiptPreview={(url, title) => setReceiptViewer({ open: true, url, title })}
+      />
 
       <NativeModalDialog
         open={receiptViewer.open}
         onClose={() => setReceiptViewer({ open: false, url: '', title: '' })}
-        eyebrow="Bukti transaksi"
-        title={receiptViewer.title}
+        title={receiptViewer.title || 'Bukti transaksi'}
         maxWidthClass="max-w-lg"
       >
         {receiptViewer.url && (

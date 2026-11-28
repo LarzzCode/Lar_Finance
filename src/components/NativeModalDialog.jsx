@@ -6,6 +6,7 @@ export default function NativeModalDialog({
   onClose,
   title,
   eyebrow,
+  subtitle,
   maxWidthClass = 'max-w-lg',
   children,
 }) {
@@ -82,21 +83,26 @@ export default function NativeModalDialog({
       <div className="flex items-start justify-between gap-4 mb-4">
         <div className="min-w-0">
           {eyebrow && (
-            <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-500 dark:text-slate-400">
+            <p className="text-[10px] uppercase tracking-[0.15em] font-semibold text-slate-600 dark:text-slate-300">
               {eyebrow}
             </p>
           )}
           <h1 id={titleId} className="text-lg sm:text-xl font-semibold mt-0.5 truncate">
             {title}
           </h1>
+          {subtitle && (
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+              {subtitle}
+            </p>
+          )}
         </div>
         <button
           type="button"
           onClick={() => dialogRef.current?.close()}
           aria-label="Tutup dialog"
-          className="liquid-nav-pill w-10 h-10 rounded-full inline-flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white"
+          className="liquid-nav-pill w-11 h-11 rounded-full inline-flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white active:scale-[0.98] transition"
         >
-          <X size={17} aria-hidden="true" />
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
       {children}

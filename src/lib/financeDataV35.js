@@ -42,12 +42,44 @@ export const extractReceiptRef = (tags = []) => {
   return hit ? String(hit).slice('receipt:'.length) : '';
 };
 
+export const parseUserTagsInput = (value) =>
+  [...new Set(
+    String(value || '')
+      .split(',')
+      .map((tag) => tag.trim().replace(/^#/, ''))
+      .filter((tag) => tag && !isInternalSystemTag(tag))
+      .map((tag) => tag.slice(0, 40))
+  )];
+
 export const withReceiptTag = (userTags = [], receiptRef = '') => {
-  const cleaned = visibleUserTags(userTags);
+  const normalizedInput = Array.isArray(userTags) ? userTags : parseUserTagsInput(userTags);
+  const cleaned = visibleUserTags(normalizedInput);
   const billTags = (Array.isArray(userTags) ? userTags : []).filter((tag) =>
     String(tag || '').toLowerCase().startsWith('bill:')
   );
   return receiptRef ? [...cleaned, ...billTags, `receipt:${receiptRef}`] : [...cleaned, ...billTags];
+};
+
+export const mergeEditedTransactionTags = (originalTags = [], userTagsInput = '', nextReceiptRef = '') => {
+  const editedUserTags = Array.isArray(userTagsInput)
+    ? visibleUserTags(userTagsInput)
+    : parseUserTagsInput(userTagsInput);
+  const preservedBillTags = (Array.isArray(originalTags) ? originalTags : []).filter((tag) =>
+    String(tag || '').toLowerCase().startsWith('bill:')
+  );
+  return nextReceiptRef
+    ? [...editedUserTags, ...preservedBillTags, `receipt:${nextReceiptRef}`]
+    : [...editedUserTags, ...preservedBillTags];
+};
+
+export const computeCategoryFrequencies = (transactions = []) => {
+  const freq = {};
+  (Array.isArray(transactions) ? transactions : []).forEach((item) => {
+    if (item?.category_id != null) {
+      freq[item.category_id] = (freq[item.category_id] || 0) + 1;
+    }
+  });
+  return freq;
 };
 
 export const currentMonthRange = (date = new Date()) => ({
