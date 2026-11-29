@@ -149,7 +149,7 @@ export default function InputDataV36() {
     setDataLoading(false);
   };
 
-  useEffect(() => { loadData(); }, [user, type]);
+  useEffect(() => { loadData(); }, [user?.id, type]);
 
   useEffect(() => {
     return () => {

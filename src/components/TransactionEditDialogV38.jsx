@@ -68,6 +68,7 @@ export default function TransactionEditDialogV38({
 }) {
   const uid = useId();
   const amountInputRef = useRef(null);
+  const hydratedTxIdRef = useRef(null);
 
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
@@ -113,9 +114,18 @@ export default function TransactionEditDialogV38({
     [allTransactions]
   );
 
-  // Hydrate form state whenever a transaction is opened for editing.
+  // Hydrate once per opened transaction ID so background wallet/session refreshes never reset user edits.
   useEffect(() => {
-    if (!open || !transaction) return;
+    if (!open || !transaction) {
+      hydratedTxIdRef.current = null;
+      return undefined;
+    }
+
+    const txKey = String(transaction.id);
+    if (hydratedTxIdRef.current === txKey) {
+      return undefined;
+    }
+    hydratedTxIdRef.current = txKey;
 
     const initialType = transaction.categories?.type === 'income' ? 'income' : 'expense';
     const ref = extractReceiptRef(transaction.tags);
@@ -158,6 +168,12 @@ export default function TransactionEditDialogV38({
   }, [open, transaction, wallets]);
 
   useEffect(() => {
+    if (open && !selectedWallet && wallets.length > 0) {
+      setSelectedWallet(String(wallets[0].id));
+    }
+  }, [open, selectedWallet, wallets]);
+
+  useEffect(() => {
     return () => {
       if (newReceiptData?.previewUrl) {
         URL.revokeObjectURL(newReceiptData.previewUrl);
@@ -188,21 +204,26 @@ export default function TransactionEditDialogV38({
     return topSix.length >= 6 ? [...topSix.slice(0, 5), chosen] : [...topSix, chosen];
   }, [showAllCategories, sortedCategories, selectedCategory]);
 
-  // Suggest matching rule or smart category only when user switched type or unlocked manual selection.
-  useEffect(() => {
-    if (!open || splitMode || categoryManual) return;
-    const rule = findMatchingRule(rules, { type, description });
-    if (rule && sortedCategories.some((item) => String(item.id) === String(rule.category_id))) {
+  const suggestCategoryForInput = (nextDesc, targetType) => {
+    const candidateCats = categories
+      .filter((cat) => cat.type === targetType)
+      .sort(
+        (a, b) =>
+          (frequencies[b.id] || 0) - (frequencies[a.id] || 0)
+          || a.name.localeCompare(b.name)
+      );
+    const rule = findMatchingRule(rules, { type: targetType, description: nextDesc });
+    if (rule && candidateCats.some((item) => String(item.id) === String(rule.category_id))) {
       setSelectedCategory(String(rule.category_id));
       setMatchedRule(rule);
       return;
     }
     setMatchedRule(null);
-    if (!description.trim()) return;
+    if (!nextDesc.trim()) return;
     const smartCatId = suggestSmartCategory({
-      text: description,
-      type,
-      categories: sortedCategories,
+      text: nextDesc,
+      type: targetType,
+      categories: candidateCats,
       rules,
       historyTransactions: allTransactions,
       allowOtherFallback: false,
@@ -210,7 +231,7 @@ export default function TransactionEditDialogV38({
     if (smartCatId) {
       setSelectedCategory(String(smartCatId));
     }
-  }, [open, description, rules, type, splitMode, categoryManual, sortedCategories, allTransactions]);
+  };
 
   const numericAmount = Number(amount || 0);
   const formattedAmount = amount ? new Intl.NumberFormat('id-ID').format(numericAmount) : '';
@@ -254,6 +275,9 @@ export default function TransactionEditDialogV38({
     if (!stillValid) {
       setSelectedCategory('');
       setCategoryManual(false);
+      if (!splitMode) {
+        suggestCategoryForInput(description, nextType);
+      }
     }
     if (splitMode) {
       setSplits((curr) =>
@@ -800,7 +824,11 @@ export default function TransactionEditDialogV38({
                   maxLength={180}
                   value={description}
                   onChange={(event) => {
-                    setDescription(event.target.value);
+                    const nextVal = event.target.value;
+                    setDescription(nextVal);
+                    if (!splitMode && !categoryManual) {
+                      suggestCategoryForInput(nextVal, type);
+                    }
                     if (formError) setFormError('');
                   }}
                   placeholder="Contoh: Indomaret, Pertamina, makan siang..."

@@ -11,7 +11,12 @@ export default function NativeModalDialog({
   children,
 }) {
   const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -32,7 +37,7 @@ export default function NativeModalDialog({
 
     const handleClose = () => {
       dialog.returnValue = '';
-      if (onClose) onClose();
+      if (onCloseRef.current) onCloseRef.current();
     };
 
     dialog.addEventListener('close', handleClose);
@@ -71,7 +76,7 @@ export default function NativeModalDialog({
       dialog.removeEventListener('close', handleClose);
       if (cleanupLightDismiss) cleanupLightDismiss();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <dialog

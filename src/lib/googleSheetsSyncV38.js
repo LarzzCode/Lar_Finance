@@ -89,8 +89,6 @@ export async function saveSheetsConfig(supabase, user, nextConfig, { syncMetadat
             autoSync: normalized.autoSync,
             spreadsheetName: normalized.spreadsheetName,
             spreadsheetUrl: normalized.spreadsheetUrl,
-            lastSyncedAt: normalized.lastSyncedAt,
-            lastSyncedCount: normalized.lastSyncedCount,
           },
         },
       });
@@ -1093,6 +1091,7 @@ export async function syncAllHistoryToGoogleSheets({
   user,
   configOverride = null,
   onProgress = null,
+  syncMetadata = true,
 } = {}) {
   if (!user?.id) throw new Error('Sesi pengguna belum aktif');
   const config = configOverride || loadSheetsConfig(user);
@@ -1194,7 +1193,7 @@ export async function syncAllHistoryToGoogleSheets({
       lastSyncedAt: new Date().toISOString(),
       lastSyncedCount: built.txCount,
     },
-    { syncMetadata: true },
+    { syncMetadata },
   );
 
   return {
@@ -1405,7 +1404,12 @@ export function triggerAutoSheetsSync(supabase, user) {
     if (autoSyncInFlight) return;
     autoSyncInFlight = true;
     try {
-      await syncAllHistoryToGoogleSheets({ supabase, user, configOverride: config });
+      await syncAllHistoryToGoogleSheets({
+        supabase,
+        user,
+        configOverride: config,
+        syncMetadata: false,
+      });
     } catch {
       // Silent background mirror; user can always view status or retry on /sheets.
     } finally {

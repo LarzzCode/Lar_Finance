@@ -227,9 +227,9 @@ export default function RekapanV37() {
     }
   };
 
-  const load = async () => {
-    if (!user) return;
-    setLoading(true);
+  const load = async ({ silent = false } = {}) => {
+    if (!user?.id) return;
+    if (!silent) setLoading(true);
 
     const [txRes, catRes, walletRes, transferRes, adjustmentRes, ruleRes] = await Promise.all([
       fetchAllUserRows(() =>
@@ -274,7 +274,7 @@ export default function RekapanV37() {
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [user]);
+  useEffect(() => { load(); }, [user?.id]);
 
   // Reset to first page when filtering or searching
   useEffect(() => {
@@ -1168,7 +1168,7 @@ export default function RekapanV37() {
         rules={rules}
         user={user}
         onClose={closeEdit}
-        onSaved={load}
+        onSaved={() => load({ silent: true })}
         onOpenReceiptPreview={(url, title) => setReceiptViewer({ open: true, url, title })}
       />
 

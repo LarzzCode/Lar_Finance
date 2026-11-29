@@ -145,7 +145,7 @@ function AppLayout({ children }) {
     if (!lastMs || Number.isNaN(lastMs) || Date.now() - lastMs > twelveHoursMs) {
       triggerAutoSheetsSync(supabase, user);
     }
-  }, [user]);
+  }, [user?.id]);
 
   return (
     <div className="liquid-app">
