@@ -271,3 +271,24 @@ export function findMatchingRule(rules = [], { type, description = '' } = {}) {
 export function isSystemCategory(category) {
   return category?.user_id == null;
 }
+
+const FORMULA_TRIGGER_RE = /^[\t\r]|^\s*[=+\-@|]/;
+
+// Prefix leading formula characters so Excel and Google Sheets store user text as literal strings.
+export function sanitizeSpreadsheetCell(value) {
+  if (typeof value !== 'string' || value.length === 0 || value === '-') {
+    return value;
+  }
+  if (FORMULA_TRIGGER_RE.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+export function stripSpreadsheetFormulaEscape(value) {
+  if (typeof value !== 'string') return '';
+  if (value.startsWith("'") && FORMULA_TRIGGER_RE.test(value.slice(1))) {
+    return value.slice(1);
+  }
+  return value;
+}

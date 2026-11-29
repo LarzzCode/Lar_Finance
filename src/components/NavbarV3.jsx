@@ -13,7 +13,7 @@ import {
   UserRound,
   WalletCards,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import toast from 'react-hot-toast';
@@ -66,11 +66,13 @@ const isPathActive = (pathname, path) => {
 export default function NavbarV3() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { isStealth, toggleStealth } = usePrivacy();
 
   const handleLogout = async () => {
-    const { error } = await supabase.auth.signOut();
+    const { error, cancelled } = await signOut();
+    if (cancelled) return;
     if (error) return toast.error('Gagal logout');
     toast.success('Berhasil keluar dari akun');
     navigate('/login');

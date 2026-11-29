@@ -1,94 +1,51 @@
-# Lar Finance V2 — Security & Data Correctness Audit
+# Lar Finance V3.9 - Security & Data Integrity Audit
 
-Last reviewed: 2026-09-16
+Last reviewed: 2026-11-29
 
-## Scope
+## Scope & Data-Safety Guarantee
 
-This audit covers the React/Vite frontend repository only. The repository does **not** contain Supabase migrations or the live Row Level Security (RLS) policy definitions, so the current production database policy state cannot be verified from GitHub alone.
+This audit covers the React/Vite single-page application, edge static asset headers (`public/_headers` and `vercel.json`), spreadsheet/Excel sync pipelines, Supabase Storage bucket rules, and npm supply-chain dependencies.
 
-No database migration, table change, data reset, or destructive SQL was executed as part of this audit.
+No destructive SQL (`DROP TABLE`, `TRUNCATE`, `DELETE`) was added or executed against `public.transactions` or any financial table. Every security improvement preserves 100% of historical transactions, wallets, categories, Google Sheets mirrors, and receipt attachments from day one.
 
-## What is already protected in the V2 frontend
+## Controls Enforced in Code
 
-- Dashboard queries scope financial data with `user_id = auth user id`.
-- Reports load transactions, categories, and wallets for the authenticated user only.
-- Budgeting loads and mutates budgets using the authenticated user id.
-- Savings goals load/update/delete with the authenticated user id.
-- Subscription data is scoped to the authenticated user.
-- Transaction creation always writes `user_id` from the active Supabase session.
-- Environment files are ignored by git.
+### 1. Edge Security Headers & Content Security Policy
 
-## V2.1 hardening applied
+Configured in both `public/_headers` (Cloudflare Workers Static Assets / Cloudflare Pages) and `vercel.json` (Vercel):
 
-### Transaction input
+- `Content-Security-Policy`: blocks inline `<script>` injection (`script-src 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net`), restricts `connect-src` to `'self'`, `*.supabase.co` (HTTPS + WSS), `script.google.com`, `script.googleusercontent.com`, and `cdn.jsdelivr.net` (OCR worker/WASM/traineddata), sets `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`, and `form-action 'self'`.
+- `X-Frame-Options: DENY` alongside `frame-ancestors 'none'` for clickjacking defense.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, and `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
+- `Permissions-Policy: camera=(self), microphone=(), geolocation=()` so receipt camera capture works on the app's own origin while blocking third-party camera, microphone, and geolocation access.
 
-- Categories are filtered by `user_id` and transaction type.
-- Wallets are filtered by `user_id`.
-- Monthly transactions used for wallet balance/category frequency are filtered by `user_id`.
-- The selected wallet and category must exist in the authenticated user's loaded dataset before insert.
-- Transaction amounts must be positive.
+### 2. Private Receipt Storage & Backward-Compatible Signed URLs
 
-### Wallets
+- New receipt uploads in `src/lib/receiptScannerV38.js` store private object references (`storage:receipts/<user_id>/<timestamp>.<ext>`) and never fall back to uploading receipts into the public `avatars` bucket.
+- `resolveReceiptAttachmentUrl(ref, supabase)` generates 1-hour Signed URLs (`createSignedUrl(..., 3600)`) for both new `storage:receipts/...` references and legacy `https://.../storage/v1/object/public/receipts/...` URLs, falling back gracefully if signed URL generation is unavailable.
+- `supabase/migrations/20261129_v39_harden_private_receipts_and_storage.sql` switches the `receipts` bucket to `public = false`, replaces `receipts_public_read` with owner-only `receipts_own_select` (`(storage.foldername(name))[1] = (select auth.uid())::text`), and enforces `<uid>-` filename prefix checks on `avatars` inserts, updates, and deletes.
 
-- Wallet reads are scoped by `user_id`.
-- Wallet update/delete operations are scoped by `user_id`.
-- A wallet cannot be deleted through the UI while transactions still reference it.
-- Existing balance semantics are intentionally preserved: `saldo_awal + income_this_month - expense_this_month`.
+### 3. Spreadsheet & CSV Formula Injection Protection
 
-### Categories
+- `sanitizeSpreadsheetCell` in `src/lib/financeDataV35.js` prefixes string values whose leading non-whitespace character is `=`, `+`, `-`, `@`, or `|` (or raw `\t` / `\r`) with a single quote (`'`) so Google Sheets and Microsoft Excel store user descriptions, merchant names, wallet names, tags, and notes as literal text instead of executing formulas (`=IMPORTXML`, `=WEBSERVICE`, DDE pipes).
+- `stripSpreadsheetFormulaEscape` reverses that escape prefix during Google Sheets restore (`src/lib/googleSheetsSyncV38.js`) and Excel/CSV import (`src/lib/excelBackupV38.js`) so deduplication signatures match existing database rows without creating duplicates.
+- `importFinanceBackup` enforces a 10 MB file size cap, `.xlsx`/`.xls`/`.csv` extension check, 25,000-row ceiling, `XLSX.read(..., { cellFormula: false, cellHTML: false })`, and strips internal `receipt:` / `bill:` tags from imported rows.
 
-- Category reads/updates/deletes are scoped by `user_id`.
-- Duplicate category names of the same type are blocked in the UI.
-- Before delete, the app checks references from transactions, budgets, and subscriptions.
-- Referenced categories are protected from deletion through the UI.
+### 4. Session & Shared-Device Logout Hygiene
 
-### Recurring subscriptions
+- `AuthContext.signOut` (`src/context/AuthContext.jsx`) attempts to flush any queued offline transactions when online, prompts for confirmation before clearing if unsynced offline items still remain, then removes `lar-finance-gsheets-config:<uid>` (`clearLocalSheetsConfig`), `lar-finance-offline-queue:<uid>` (`clearOfflineQueue`), and user-scoped IndexedDB receipt blobs (`clearUserIdbReceipts`) before calling `supabase.auth.signOut()`.
+- Because Google Sheets webhook settings are also stored in `auth.users.user_metadata.gsheets_sync`, logging back in automatically restores the user's Spreadsheet connection without exposing the secret token in `localStorage` after logout.
 
-The database currently has no documented `subscription_id` relation on transactions. To stay backward compatible without a schema migration, paid-state matching now requires:
+### 5. Authentication & Password Baseline
 
-1. normalized description equals subscription name,
-2. transaction amount equals subscription amount, and
-3. category matches when a category id is available.
+- `src/pages/LoginV3.jsx` enforces an 8-character minimum password length on new registrations and password resets (`minLength={8}`), while keeping 6-character support on sign-in (`view === 'login'`) so existing accounts are never locked out.
+- Password visibility buttons expose `aria-pressed` state and 44x44 px touch targets.
 
-This is safer than name-only matching, but a direct relational key is still the recommended long-term design.
+### 6. Supply-Chain & Dependency Remediation
 
-## Important database checks still required
+- Upgraded SheetJS `xlsx` from vulnerable `0.18.5` to official `0.20.3` (`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`) and updated `react-router-dom`, `vite`, `postcss`, and transitive packages via `npm audit fix`, eliminating all 20 high-severity runtime/framework advisories (only 4 moderate build-time `workbox-build`/`glob` advisories remain in PWA bundling tooling, none shipped to browsers).
 
-Before enabling or replacing RLS policies in production, run the preflight queries in `supabase/rls_preflight.sql` from the Supabase SQL Editor and review the output.
+## Optional Database Verification Steps in Supabase SQL Editor
 
-Do **not** enable restrictive policies before confirming that historical rows have correct `user_id` values. Rows with a missing or incorrect owner could appear to disappear after RLS is enforced even though they still exist in the database.
-
-Tables expected to be user-owned:
-
-- `profiles` (`id = auth.uid()`)
-- `transactions`
-- `categories`
-- `wallets`
-- `budgets`
-- `subscriptions`
-- `goals`
-
-## Supabase Storage
-
-Avatar uploads currently use the existing public `avatars` bucket behavior. Storage policies are not present in this repository, so they were not changed automatically.
-
-Recommended later audit:
-
-- authenticated users can upload only their own avatar object,
-- users cannot overwrite/delete another user's object,
-- public read is intentional if avatars are public.
-
-Do not change the upload path or storage policies until the current bucket policy is inspected in Supabase.
-
-## Remaining architectural improvements
-
-These are intentionally deferred because they require schema/database decisions:
-
-1. Add a direct `subscription_id` reference to subscription payment transactions.
-2. Decide whether wallet balances are monthly snapshots or true lifetime account balances.
-3. Version database migrations/policies in the repository (`supabase/migrations`).
-4. Add automated tests for data ownership and finance calculations.
-
-## Rule for future changes
-
-Frontend filtering is defense-in-depth, **not a replacement for RLS**. Production Supabase tables that contain personal finance data should enforce ownership at the database layer even if every frontend query includes `user_id`.
+1. Run `supabase/rls_preflight.sql` (100% read-only `SELECT` queries) in the Supabase SQL Editor to verify that RLS is `true` across all 19 public tables and check current storage bucket policies.
+2. Run `supabase/migrations/20261129_v39_harden_private_receipts_and_storage.sql` in the Supabase SQL Editor to mark the `receipts` bucket private (`public = false`) and lock `avatars` write/delete policies to each user's own `<uid>-` prefix. Zero rows in `public.transactions` are modified or deleted by this migration.

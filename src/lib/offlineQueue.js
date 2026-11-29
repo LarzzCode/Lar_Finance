@@ -18,6 +18,16 @@ export function getOfflineQueue(userId) {
   }
 }
 
+export function clearOfflineQueue(userId) {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(queueStorageKey(userId));
+    notifyQueueChange();
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 function saveOfflineQueue(userId, items) {
   if (!userId || typeof window === 'undefined') return;
   try {

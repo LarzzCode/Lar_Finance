@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, Moon, ShieldCheck, Sparkles, Sun, UserRound, WalletCards } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, Moon, PiggyBank, ShieldCheck, Sun, UserRound, WalletCards } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
 const authViewFromPath = (pathname) => {
@@ -16,6 +17,7 @@ const authViewFromPath = (pathname) => {
 export default function LoginV3() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const [view, setView] = useState(authViewFromPath(location.pathname));
   const [fullName, setFullName] = useState('');
@@ -51,19 +53,22 @@ export default function LoginV3() {
     }
 
     if (view === 'reset') {
-      if (password.length < 6) return toast.error('Password minimal 6 karakter');
+      if (password.length < 8) return toast.error('Password baru minimal 8 karakter');
       if (password !== confirmPassword) return toast.error('Konfirmasi password belum sama');
       setLoading(true);
       const { error } = await supabase.auth.updateUser({ password });
       setLoading(false);
       if (error) return toast.error(error.message);
-      await supabase.auth.signOut();
+      await signOut();
       toast.success('Password berhasil diperbarui. Silakan masuk lagi.');
       return navigate('/login');
     }
 
+    const requiredPasswordLen = view === 'register' ? 8 : 6;
     if (view === 'register' && !fullName.trim()) return toast.error('Nama lengkap wajib diisi');
-    if (password.length < 6) return toast.error('Password minimal 6 karakter');
+    if (password.length < requiredPasswordLen) {
+      return toast.error(`Password minimal ${requiredPasswordLen} karakter`);
+    }
     if (view === 'register' && password !== confirmPassword) return toast.error('Konfirmasi password belum sama');
 
     setLoading(true);
@@ -104,13 +109,14 @@ export default function LoginV3() {
   const isRegister = view === 'register';
   const isForgot = view === 'forgot';
   const isReset = view === 'reset';
+  const minPasswordLen = isRegister || isReset ? 8 : 6;
   const title = isRegister ? 'Buat akun Lar Finance' : isForgot ? 'Pulihkan akses akun' : isReset ? 'Buat password baru' : 'Masuk ke Lar Finance';
   const subtitle = isRegister
     ? 'Mulai mencatat, merencanakan, dan membaca keuanganmu dalam satu ruang pribadi.'
     : isForgot
       ? 'Masukkan email yang terdaftar. Kami akan mengirim link reset password.'
       : isReset
-        ? 'Gunakan password baru minimal 6 karakter yang mudah kamu ingat.'
+        ? 'Gunakan password baru minimal 8 karakter yang kuat dan mudah kamu ingat.'
         : 'Lanjutkan pencatatan dan planning keuanganmu.';
 
   const confirmMatches = confirmPassword.length > 0 && password === confirmPassword;
@@ -136,10 +142,10 @@ export default function LoginV3() {
             {[
               [WalletCards, 'Cashflow', 'Baca ritme bulanan'],
               [ShieldCheck, 'Private', 'Data per akun'],
-              [Sparkles, 'Planning', 'Budget & goals'],
+              [PiggyBank, 'Planning', 'Budget & goals'],
             ].map(([Icon, label, description]) => (
               <div key={label} className="rounded-[1.4rem] border border-slate-300/60 dark:border-white/10 bg-white/55 dark:bg-white/[.045] p-4 backdrop-blur-xl">
-                <Icon size={18} className="text-indigo-600 dark:text-slate-300 mb-3" />
+                <Icon size={18} aria-hidden="true" className="text-indigo-600 dark:text-slate-300 mb-3" />
                 <p className="font-semibold text-sm text-slate-900 dark:text-white">{label}</p>
                 <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400 mt-1">{description}</p>
               </div>
@@ -162,15 +168,15 @@ export default function LoginV3() {
                 onClick={toggleTheme}
                 aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
                 title={isDark ? 'Mode terang' : 'Mode gelap'}
-                className="w-10 h-10 rounded-2xl liquid-nav-pill flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
+                className="w-11 h-11 rounded-2xl liquid-nav-pill flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
               >
-                {isDark ? <Sun size={16} /> : <Moon size={16} />}
+                {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
               </button>
             </div>
 
             {(isForgot || isReset) && (
-              <Link to="/login" className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 mb-5">
-                <ArrowLeft size={15} /> Kembali ke login
+              <Link to="/login" className="min-h-[44px] inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 mb-3">
+                <ArrowLeft size={15} aria-hidden="true" /> Kembali ke login
               </Link>
             )}
 
@@ -189,7 +195,7 @@ export default function LoginV3() {
                 <label htmlFor="auth-fullname" className="block">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 ml-1">Nama lengkap</span>
                   <div className="relative mt-1">
-                    <UserRound size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <UserRound size={17} aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       id="auth-fullname"
                       name="fullName"
@@ -210,13 +216,16 @@ export default function LoginV3() {
                 <label htmlFor="auth-email" className="block">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 ml-1">Email</span>
                   <div className="relative mt-1">
-                    <Mail size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <Mail size={17} aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       id="auth-email"
                       name="email"
                       autoFocus={!isRegister}
                       type="email"
                       autoComplete="email"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -231,27 +240,28 @@ export default function LoginV3() {
                 <label htmlFor="auth-password" className="block">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 ml-1">{isReset ? 'Password baru' : 'Password'}</span>
                   <div className="relative mt-1">
-                    <LockKeyhole size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <LockKeyhole size={17} aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       id="auth-password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete={isRegister || isReset ? 'new-password' : 'current-password'}
-                      minLength={6}
+                      minLength={minPasswordLen}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimal 6 karakter"
-                      className="w-full pl-11 pr-12 py-3.5 rounded-2xl font-medium outline-none"
+                      placeholder={`Minimal ${minPasswordLen} karakter`}
+                      className="w-full pl-11 pr-14 py-3.5 rounded-2xl font-medium outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((value) => !value)}
+                      aria-pressed={showPassword}
                       aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                       title={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                     >
-                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
                     </button>
                   </div>
                 </label>
@@ -263,7 +273,7 @@ export default function LoginV3() {
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Konfirmasi password</span>
                     {confirmMatches && (
                       <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-300 inline-flex items-center gap-1">
-                        <CheckCircle2 size={12} /> Cocok
+                        <CheckCircle2 size={12} aria-hidden="true" /> Cocok
                       </span>
                     )}
                     {confirmMismatch && (
@@ -271,27 +281,28 @@ export default function LoginV3() {
                     )}
                   </div>
                   <div className="relative mt-1">
-                    <LockKeyhole size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <LockKeyhole size={17} aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       id="auth-confirm-password"
                       name="confirmPassword"
                       type={showConfirmPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       required
-                      minLength={6}
+                      minLength={minPasswordLen}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Ulangi password"
-                      className="w-full pl-11 pr-12 py-3.5 rounded-2xl font-medium outline-none"
+                      className="w-full pl-11 pr-14 py-3.5 rounded-2xl font-medium outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowConfirmPassword((value) => !value)}
+                      aria-pressed={showConfirmPassword}
                       aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
                       title={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                     >
-                      {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      {showConfirmPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
                     </button>
                   </div>
                 </label>
@@ -305,9 +316,8 @@ export default function LoginV3() {
                 </div>
               )}
 
-              <motion.button whileTap={{ scale: 0.985 }} type="submit" disabled={loading} className="w-full py-3.5 rounded-2xl liquid-primary text-white font-semibold disabled:opacity-60 flex items-center justify-center gap-2 mt-2">
+              <motion.button whileTap={{ scale: 0.985 }} type="submit" disabled={loading} className="w-full min-h-[48px] py-3.5 rounded-2xl liquid-primary text-white font-semibold disabled:opacity-60 flex items-center justify-center gap-2 mt-2">
                 {loading ? 'Memproses…' : isRegister ? 'Buat akun' : isForgot ? 'Kirim link reset' : isReset ? 'Simpan password baru' : 'Masuk'}
-                {!loading && <ArrowRight size={17} />}
               </motion.button>
             </form>
 

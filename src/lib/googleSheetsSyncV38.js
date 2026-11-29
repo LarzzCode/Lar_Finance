@@ -4,11 +4,23 @@ import {
   calculateWalletBalances,
   fetchAllUserRows,
   loadAccessibleCategories,
+  parseUserTagsInput,
+  sanitizeSpreadsheetCell,
+  stripSpreadsheetFormulaEscape,
   visibleUserTags,
 } from './financeDataV35.js';
 
 const configStorageKey = (userId) => `lar-finance-gsheets-config:${userId}`;
 const CHUNK_SIZE = 2000;
+
+export function clearLocalSheetsConfig(userId) {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(configStorageKey(userId));
+  } catch {
+    // Ignore storage restrictions during logout cleanup.
+  }
+}
 
 const generateSecretToken = () => {
   const bytes = new Uint8Array(16);
@@ -895,22 +907,23 @@ export function buildFullSheetsTables({
       formatMonthLabel(mKey),
       isIncome ? 'Pemasukan' : 'Pengeluaran',
       tx.category_id ?? '',
-      tx.categories?.name || 'Lainnya',
+      sanitizeSpreadsheetCell(tx.categories?.name || 'Lainnya'),
       tx.wallet_id || '',
-      tx.wallets?.name || walletMap.get(String(tx.wallet_id)) || tx.payment_method || 'Manual',
-      tx.description || '',
+      sanitizeSpreadsheetCell(tx.wallets?.name || walletMap.get(String(tx.wallet_id)) || tx.payment_method || 'Manual'),
+      sanitizeSpreadsheetCell(tx.description || ''),
       amount,
-      tx.payment_method || '',
-      visibleUserTags(tx.tags).join(', '),
+      sanitizeSpreadsheetCell(tx.payment_method || ''),
+      sanitizeSpreadsheetCell(visibleUserTags(tx.tags).join(', ')),
       tx.split_group_id || '',
       tx.created_at || '',
     ];
   });
 
   const totalWalletBalance = calculatedWallets.reduce((sum, w) => sum + Number(w.current_balance || 0), 0);
+  const safeEmail = sanitizeSpreadsheetCell(userEmail || '-');
 
   const summaryRows = [
-    ['Email Akun', userEmail || '-'],
+    ['Email Akun', safeEmail],
     ['Terakhir Disinkronkan', format(syncedAt, 'yyyy-MM-dd HH:mm:ss')],
     ['Cakupan Data', 'Seluruh transaksi dari hari pertama sampai terbaru (Full Mirror)'],
     ['Total Transaksi Aktif', transactions.length],
@@ -935,7 +948,7 @@ export function buildFullSheetsTables({
 
   const walletRows = calculatedWallets.map((w) => [
     w.id,
-    w.name,
+    sanitizeSpreadsheetCell(w.name || ''),
     Number(w.saldo_awal || 0),
     Number(w.current_balance || 0),
     Number(w.total_income || 0),
@@ -949,11 +962,11 @@ export function buildFullSheetsTables({
     tr.id,
     tr.transfer_date || '',
     tr.from_wallet_id || '',
-    walletMap.get(String(tr.from_wallet_id)) || '',
+    sanitizeSpreadsheetCell(walletMap.get(String(tr.from_wallet_id)) || ''),
     tr.to_wallet_id || '',
-    walletMap.get(String(tr.to_wallet_id)) || '',
+    sanitizeSpreadsheetCell(walletMap.get(String(tr.to_wallet_id)) || ''),
     Number(tr.amount || 0),
-    tr.note || '',
+    sanitizeSpreadsheetCell(tr.note || ''),
     tr.created_at || '',
   ]);
 
@@ -961,11 +974,11 @@ export function buildFullSheetsTables({
     adj.id,
     adj.adjustment_date || '',
     adj.wallet_id || '',
-    walletMap.get(String(adj.wallet_id)) || '',
+    sanitizeSpreadsheetCell(walletMap.get(String(adj.wallet_id)) || ''),
     Number(adj.expected_balance || 0),
     Number(adj.actual_balance || 0),
     Number(adj.amount || 0),
-    adj.reason || '',
+    sanitizeSpreadsheetCell(adj.reason || ''),
     adj.created_at || '',
   ]);
 
@@ -977,12 +990,12 @@ export function buildFullSheetsTables({
     return [
       d.id,
       d.kind === 'payable' ? 'Utang (Harus Dibayar)' : 'Piutang (Akan Diterima)',
-      d.counterparty || '',
+      sanitizeSpreadsheetCell(d.counterparty || ''),
       original,
       paid,
       Math.max(0, original - paid),
       d.due_date || '',
-      d.note || '',
+      sanitizeSpreadsheetCell(d.note || ''),
     ];
   });
 
@@ -994,7 +1007,7 @@ export function buildFullSheetsTables({
         headers: ['Metrik', 'Nilai'],
         rows: summaryRows,
         meta: {
-          userEmail: userEmail || '-',
+          userEmail: safeEmail,
           syncedAt: format(syncedAt, 'yyyy-MM-dd HH:mm:ss'),
           txCount: transactions.length,
           totalIncome,
@@ -1250,7 +1263,7 @@ export async function restoreFromGoogleSheets({ supabase, user, configOverride =
 
   let createdWalletsCount = 0;
   for (const rw of remoteWallets) {
-    const name = String(rw.Nama || '').trim();
+    const name = stripSpreadsheetFormulaEscape(String(rw.Nama || '')).trim();
     if (!name) continue;
     const key = name.toLowerCase();
     if (!walletByName.has(key)) {
@@ -1315,9 +1328,9 @@ export async function restoreFromGoogleSheets({ supabase, user, configOverride =
 
     const jenisRaw = String(row.Jenis || '').toLowerCase();
     const type = jenisRaw.includes('masuk') || jenisRaw === 'income' ? 'income' : 'expense';
-    const catName = String(row.Kategori || 'Lainnya').trim() || 'Lainnya';
-    const walletName = String(row.Dompet || fallbackWallet?.name || 'Tunai').trim();
-    const description = String(row.Deskripsi || '').trim();
+    const catName = stripSpreadsheetFormulaEscape(String(row.Kategori || 'Lainnya')).trim() || 'Lainnya';
+    const walletName = stripSpreadsheetFormulaEscape(String(row.Dompet || fallbackWallet?.name || 'Tunai')).trim();
+    const description = stripSpreadsheetFormulaEscape(String(row.Deskripsi || '')).trim();
 
     const sig = txSignature(dateStr, type, catName, walletName, amount, description);
     if (existingSignatures.has(sig)) {
@@ -1358,10 +1371,7 @@ export async function restoreFromGoogleSheets({ supabase, user, configOverride =
 
     if (!wallet || !category) continue;
 
-    const tags = String(row.Tags || '')
-      .split(',')
-      .map((t) => t.trim().replace(/^#/, ''))
-      .filter(Boolean);
+    const tags = parseUserTagsInput(stripSpreadsheetFormulaEscape(String(row.Tags || '')));
 
     rowsToInsert.push({
       user_id: user.id,

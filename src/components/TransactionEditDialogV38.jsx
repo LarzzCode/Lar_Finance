@@ -155,7 +155,7 @@ export default function TransactionEditDialogV38({
     let cancelled = false;
     if (ref) {
       import('../lib/receiptScannerV38').then(async ({ resolveReceiptAttachmentUrl }) => {
-        const resolved = await resolveReceiptAttachmentUrl(ref);
+        const resolved = await resolveReceiptAttachmentUrl(ref, supabase);
         if (!cancelled && resolved) {
           setExistingReceiptUrl(resolved);
         }

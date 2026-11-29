@@ -179,7 +179,7 @@ export default function RekapanV37() {
     const ref = extractReceiptRef(tx?.tags);
     if (!ref) return;
     const { resolveReceiptAttachmentUrl } = await import('../lib/receiptScannerV38');
-    const url = await resolveReceiptAttachmentUrl(ref);
+    const url = await resolveReceiptAttachmentUrl(ref, supabase);
     if (!url) {
       toast.error('Lampiran struk tersimpan lokal di perangkat lain atau sudah dihapus');
       return;

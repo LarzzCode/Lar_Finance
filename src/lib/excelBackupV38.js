@@ -1,7 +1,19 @@
 import * as XLSX from 'xlsx';
 import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
-import { calculateWalletBalances, fetchAllUserRows, loadAccessibleCategories, visibleUserTags } from './financeDataV35';
+import {
+  calculateWalletBalances,
+  fetchAllUserRows,
+  loadAccessibleCategories,
+  parseUserTagsInput,
+  sanitizeSpreadsheetCell,
+  stripSpreadsheetFormulaEscape,
+  visibleUserTags,
+} from './financeDataV35';
+
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 25000;
+const ALLOWED_IMPORT_EXT = /\.(xlsx|xls|csv)$/i;
 
 const monthKey = (dateString) => dateString ? String(dateString).slice(0, 7) : 'Tanpa tanggal';
 const monthLabel = (key) => {
@@ -138,7 +150,7 @@ export async function exportFinanceBackup({ supabase, user }) {
   const workbook = XLSX.utils.book_new();
 
   const summaryRows = [
-    ['Email akun', user.email || '-'],
+    ['Email akun', sanitizeSpreadsheetCell(user.email || '-')],
     ['Waktu backup', format(generatedAt, 'yyyy-MM-dd HH:mm:ss')],
     ['Cakupan', 'Seluruh histori sejak akun mulai digunakan'],
     ['Jumlah transaksi aktif', transactions.length],
@@ -175,13 +187,13 @@ export async function exportFinanceBackup({ supabase, user }) {
     monthLabel(monthKey(tx.transaction_date)),
     tx.categories?.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
     tx.category_id ?? '',
-    tx.categories?.name || 'Lainnya',
+    sanitizeSpreadsheetCell(tx.categories?.name || 'Lainnya'),
     tx.wallet_id || '',
-    tx.wallets?.name || tx.payment_method || 'Manual',
-    tx.description || '',
+    sanitizeSpreadsheetCell(tx.wallets?.name || tx.payment_method || 'Manual'),
+    sanitizeSpreadsheetCell(tx.description || ''),
     safeNumber(tx.amount),
-    tx.payment_method || '',
-    visibleUserTags(tx.tags).join(', '),
+    sanitizeSpreadsheetCell(tx.payment_method || ''),
+    sanitizeSpreadsheetCell(visibleUserTags(tx.tags).join(', ')),
     tx.split_group_id || '',
     tx.created_at || '',
   ]);
@@ -215,7 +227,7 @@ export async function exportFinanceBackup({ supabase, user }) {
 
   const categoryRows = [...categoryMap.values()]
     .sort((a, b) => b.total - a.total)
-    .map((item) => [item.type, item.name, item.count, item.total]);
+    .map((item) => [item.type, sanitizeSpreadsheetCell(item.name), item.count, item.total]);
   XLSX.utils.book_append_sheet(workbook, createDataSheet({
     title: 'RINGKASAN KATEGORI',
     subtitle: 'Akumulasi seluruh histori transaksi aktif.',
@@ -227,7 +239,7 @@ export async function exportFinanceBackup({ supabase, user }) {
 
   const walletRows = calculatedWallets.map((wallet) => [
     wallet.id,
-    wallet.name,
+    sanitizeSpreadsheetCell(wallet.name || ''),
     safeNumber(wallet.saldo_awal),
     safeNumber(wallet.current_balance),
     safeNumber(wallet.total_income),
@@ -249,11 +261,11 @@ export async function exportFinanceBackup({ supabase, user }) {
     item.id,
     item.transfer_date || '',
     item.from_wallet_id || '',
-    walletMap.get(String(item.from_wallet_id)) || '',
+    sanitizeSpreadsheetCell(walletMap.get(String(item.from_wallet_id)) || ''),
     item.to_wallet_id || '',
-    walletMap.get(String(item.to_wallet_id)) || '',
+    sanitizeSpreadsheetCell(walletMap.get(String(item.to_wallet_id)) || ''),
     safeNumber(item.amount),
-    item.note || '',
+    sanitizeSpreadsheetCell(item.note || ''),
     item.created_at || '',
   ]);
   XLSX.utils.book_append_sheet(workbook, createDataSheet({
@@ -269,11 +281,11 @@ export async function exportFinanceBackup({ supabase, user }) {
     item.id,
     item.adjustment_date || '',
     item.wallet_id || '',
-    walletMap.get(String(item.wallet_id)) || '',
+    sanitizeSpreadsheetCell(walletMap.get(String(item.wallet_id)) || ''),
     safeNumber(item.expected_balance),
     safeNumber(item.actual_balance),
     safeNumber(item.amount),
-    item.reason || '',
+    sanitizeSpreadsheetCell(item.reason || ''),
     item.created_at || '',
   ]);
   XLSX.utils.book_append_sheet(workbook, createDataSheet({
@@ -291,12 +303,12 @@ export async function exportFinanceBackup({ supabase, user }) {
     item.transaction_date || '',
     item.categories?.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
     item.category_id ?? '',
-    item.categories?.name || 'Lainnya',
+    sanitizeSpreadsheetCell(item.categories?.name || 'Lainnya'),
     item.wallet_id || '',
-    item.wallets?.name || item.payment_method || 'Manual',
-    item.description || '',
+    sanitizeSpreadsheetCell(item.wallets?.name || item.payment_method || 'Manual'),
+    sanitizeSpreadsheetCell(item.description || ''),
     safeNumber(item.amount),
-    (item.tags || []).join(', '),
+    sanitizeSpreadsheetCell(visibleUserTags(item.tags).join(', ')),
     item.split_group_id || '',
     item.trashed_at || '',
     item.expires_at || '',
@@ -312,7 +324,7 @@ export async function exportFinanceBackup({ supabase, user }) {
 
   const accessibleCategoryRows = categories.map((category) => [
     category.id,
-    category.name,
+    sanitizeSpreadsheetCell(category.name || ''),
     category.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
     category.user_id ? 'Pribadi' : 'Bawaan',
     category.icon || '',
@@ -360,9 +372,19 @@ const normalizeDateValue = (raw) => {
 export async function importFinanceBackup({ supabase, user, file }) {
   if (!user?.id) throw new Error('User belum login');
   if (!file) throw new Error('Pilih file Excel (.xlsx / .csv) terlebih dahulu');
+  if (file.name && !ALLOWED_IMPORT_EXT.test(file.name)) {
+    throw new Error('Format file harus .xlsx, .xls, atau .csv');
+  }
+  if (typeof file.size === 'number' && file.size > MAX_IMPORT_BYTES) {
+    throw new Error('Ukuran file impor maksimal 10 MB');
+  }
 
   const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array' });
+  const workbook = XLSX.read(buffer, {
+    type: 'array',
+    cellFormula: false,
+    cellHTML: false,
+  });
 
   const sheetName = workbook.SheetNames.includes('Transaksi')
     ? 'Transaksi'
@@ -475,6 +497,9 @@ export async function importFinanceBackup({ supabase, user, file }) {
   };
 
   const dataRows = rawMatrix.slice(headerRowIdx + 1);
+  if (dataRows.length > MAX_IMPORT_ROWS) {
+    throw new Error('Maksimal 25.000 baris per impor untuk menjaga stabilitas browser');
+  }
   const toInsert = [];
   let skippedCount = 0;
 
@@ -489,11 +514,17 @@ export async function importFinanceBackup({ supabase, user, file }) {
 
     const rawType = idxType >= 0 ? String(row[idxType] || '').trim().toLowerCase() : '';
     const type = rawType.includes('masuk') || rawType === 'income' ? 'income' : 'expense';
-    const walletName = idxWallet >= 0 ? String(row[idxWallet] || '').trim() || 'Tunai' : 'Tunai';
-    const categoryName = idxCategory >= 0 ? String(row[idxCategory] || '').trim() : '';
-    const desc = idxDesc >= 0 ? String(row[idxDesc] || '').trim() : '';
-    const rawTags = idxTags >= 0 ? String(row[idxTags] || '') : '';
-    const tags = [...new Set(rawTags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean))];
+    const walletName = idxWallet >= 0
+      ? stripSpreadsheetFormulaEscape(String(row[idxWallet] || '')).trim() || 'Tunai'
+      : 'Tunai';
+    const categoryName = idxCategory >= 0
+      ? stripSpreadsheetFormulaEscape(String(row[idxCategory] || '')).trim()
+      : '';
+    const desc = idxDesc >= 0
+      ? stripSpreadsheetFormulaEscape(String(row[idxDesc] || '')).trim()
+      : '';
+    const rawTags = idxTags >= 0 ? stripSpreadsheetFormulaEscape(String(row[idxTags] || '')) : '';
+    const tags = parseUserTagsInput(rawTags);
 
     const sig = txSignature({
       date: parsedDate,

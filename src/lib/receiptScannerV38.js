@@ -861,30 +861,75 @@ async function getIdbReceipt(key) {
   });
 }
 
+export function extractReceiptsBucketPath(ref) {
+  const raw = String(ref || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('storage:receipts/')) {
+    const path = raw.slice('storage:receipts/'.length).split('?')[0];
+    return path.includes('..') ? '' : path;
+  }
+  const markers = [
+    '/storage/v1/object/public/receipts/',
+    '/storage/v1/object/authenticated/receipts/',
+    '/storage/v1/object/sign/receipts/',
+  ];
+  for (const marker of markers) {
+    const idx = raw.indexOf(marker);
+    if (idx !== -1) {
+      try {
+        const decoded = decodeURIComponent(raw.slice(idx + marker.length).split('?')[0]);
+        return decoded.includes('..') ? '' : decoded;
+      } catch {
+        return '';
+      }
+    }
+  }
+  return '';
+}
+
+export async function clearUserIdbReceipts(userId) {
+  if (!userId || typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openReceiptIdb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const keysReq = store.getAllKeys();
+      keysReq.onsuccess = () => {
+        const prefix = `${userId}:`;
+        (keysReq.result || []).forEach((key) => {
+          if (String(key).startsWith(prefix)) {
+            store.delete(key);
+          }
+        });
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // Ignore IndexedDB cleanup errors in restricted browser contexts.
+  }
+}
+
 export async function saveReceiptAttachment(supabase, userId, blob) {
   if (!blob || !userId) return '';
   const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp';
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+  if (supabase?.storage && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
     const receiptPath = `${userId}/${stamp}.${ext}`;
     const primaryUpload = await supabase.storage
       .from('receipts')
       .upload(receiptPath, blob, { contentType: blob.type || 'image/webp', upsert: false });
 
     if (!primaryUpload.error) {
-      const { data } = supabase.storage.from('receipts').getPublicUrl(receiptPath);
-      if (data?.publicUrl) return data.publicUrl;
-    }
-
-    const avatarFallbackPath = `${userId}-receipt-${stamp}.${ext}`;
-    const fallbackUpload = await supabase.storage
-      .from('avatars')
-      .upload(avatarFallbackPath, blob, { contentType: blob.type || 'image/webp', upsert: false });
-
-    if (!fallbackUpload.error) {
-      const { data } = supabase.storage.from('avatars').getPublicUrl(avatarFallbackPath);
-      if (data?.publicUrl) return data.publicUrl;
+      return `storage:receipts/${receiptPath}`;
     }
   }
 
@@ -893,9 +938,30 @@ export async function saveReceiptAttachment(supabase, userId, blob) {
   return `idb:${localKey}`;
 }
 
-export async function resolveReceiptAttachmentUrl(ref) {
+export async function resolveReceiptAttachmentUrl(ref, supabaseClient = null) {
   if (!ref) return '';
-  if (ref.startsWith('http://') || ref.startsWith('https://') || ref.startsWith('blob:')) {
+  if (ref.startsWith('blob:')) return ref;
+
+  const receiptObjectPath = extractReceiptsBucketPath(ref);
+  if (receiptObjectPath && supabaseClient?.storage) {
+    try {
+      const { data, error } = await supabaseClient.storage
+        .from('receipts')
+        .createSignedUrl(receiptObjectPath, 3600);
+      if (!error && data?.signedUrl) {
+        return data.signedUrl;
+      }
+    } catch {
+      // Fall back to legacy public URL if signed URL generation is unavailable.
+    }
+    if (ref.startsWith('http://') || ref.startsWith('https://')) {
+      return ref;
+    }
+    const { data: pubData } = supabaseClient.storage.from('receipts').getPublicUrl(receiptObjectPath);
+    if (pubData?.publicUrl) return pubData.publicUrl;
+  }
+
+  if (ref.startsWith('http://') || ref.startsWith('https://')) {
     return ref;
   }
   if (ref.startsWith('idb:')) {

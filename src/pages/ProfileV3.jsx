@@ -17,7 +17,7 @@ const extractOwnAvatarPath = (publicUrl, userId) => {
 };
 
 export default function ProfileV3() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const [loading, setLoading] = useState(true);
   const [fullName, setFullName] = useState('');
@@ -86,8 +86,8 @@ export default function ProfileV3() {
   };
 
   const handleLogout = async () => {
-    if (!window.confirm('Yakin ingin keluar dari Lar Finance?')) return;
-    const { error } = await supabase.auth.signOut();
+    const { error, cancelled } = await signOut({ confirmPrompt: true });
+    if (cancelled) return;
     if (error) toast.error(error.message);
   };
 
@@ -204,7 +204,7 @@ export default function ProfileV3() {
               <div className="rounded-[1.6rem] bg-rose-500/8 border border-rose-500/15 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                   <p className="font-semibold text-sm text-rose-600 dark:text-rose-300">Keluar dari aplikasi</p>
-                  <p className="text-xs text-rose-600/80 dark:text-rose-400/80 mt-1">Hanya mengakhiri sesi login di perangkat ini.</p>
+                  <p className="text-xs text-rose-600/80 dark:text-rose-400/80 mt-1">Mengakhiri sesi login dan membersihkan cache sensitif di perangkat ini tanpa menyentuh database.</p>
                 </div>
                 <button type="button" onClick={handleLogout} className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white/75 dark:bg-white/[.05] border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs font-semibold">
                   <LogOut size={15} aria-hidden="true" /> Keluar
