@@ -23,7 +23,14 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
-import { currentMonthRange, extractReceiptRef, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import {
+  compareTransactionsChronologically,
+  currentMonthRange,
+  extractReceiptRef,
+  extractTransactionTime,
+  fetchAllUserRows,
+  rupiah,
+} from '../lib/financeDataV35';
 import { buildFinancialForecast } from '../lib/forecastingV33';
 import ForecastSnapshotV33 from '../components/ForecastSnapshotV33';
 
@@ -86,7 +93,7 @@ export default function HomeV37() {
 
       if (profileRes.data) setProfile(profileRes.data);
 
-      const transactions = txRes.data || [];
+      const transactions = [...(txRes.data || [])].sort(compareTransactionsChronologically);
       const wallets = walletRes.data || [];
       const userBudgets = budgetRes.data || [];
 
@@ -453,6 +460,7 @@ export default function HomeV37() {
               {recent.map((tx) => {
                 const income = tx.categories?.type === 'income';
                 const hasReceipt = Boolean(extractReceiptRef(tx.tags));
+                const txTime = extractTransactionTime(tx.tags);
                 return (
                   <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
@@ -464,8 +472,8 @@ export default function HomeV37() {
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                        {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
                       </p>
                     </div>
                     <p className={`lf-money shrink-0 text-right text-sm sm:text-base font-semibold whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>

@@ -35,7 +35,9 @@ import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import {
   calculateWalletBalances,
+  compareTransactionsChronologically,
   extractReceiptRef,
+  extractTransactionTime,
   fetchAllUserRows,
   loadAccessibleCategories,
   rupiah,
@@ -259,7 +261,7 @@ export default function RekapanV37() {
     const error = txRes.error || catRes.error || walletRes.error || transferRes.error || adjustmentRes.error;
     if (error) toast.error(error.message || 'Gagal memuat laporan');
 
-    const txRows = txRes.data || [];
+    const txRows = [...(txRes.data || [])].sort(compareTransactionsChronologically);
     const enrichedWallets = calculateWalletBalances(
       walletRes.data || [],
       txRows,
@@ -1003,6 +1005,7 @@ export default function RekapanV37() {
                       const income = tx.categories?.type === 'income';
                       const userTags = visibleUserTags(tx.tags);
                       const hasReceipt = Boolean(extractReceiptRef(tx.tags));
+                      const txTime = extractTransactionTime(tx.tags);
                       return (
                         <div
                           key={tx.id}
@@ -1032,8 +1035,8 @@ export default function RekapanV37() {
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                  {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                                  {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })}{txTime ? ` · ${txTime}` : ''} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
                                 </p>
                                 {userTags.length > 0 && (
                                   <div className="flex flex-wrap gap-1 mt-1">

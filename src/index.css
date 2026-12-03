@@ -52,6 +52,10 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
 a[href],
 button:not(:disabled),
 summary:where(:not([aria-disabled="true"])),

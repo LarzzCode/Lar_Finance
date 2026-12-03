@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Camera,
   Check,
+  Clock,
   Hash,
   ListChecks,
   Maximize2,
@@ -26,6 +27,7 @@ import { supabase } from '../lib/supabase';
 import {
   computeCategoryFrequencies,
   extractReceiptRef,
+  extractTransactionTime,
   findMatchingRule,
   mergeEditedTransactionTags,
   rupiah,
@@ -73,6 +75,7 @@ export default function TransactionEditDialogV38({
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
   const [description, setDescription] = useState('');
   const [tagsText, setTagsText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -133,6 +136,7 @@ export default function TransactionEditDialogV38({
     setType(initialType);
     setAmount(String(Math.round(Number(transaction.amount || 0)) || ''));
     setDate(transaction.transaction_date || format(new Date(), 'yyyy-MM-dd'));
+    setTime(extractTransactionTime(transaction.tags));
     setDescription(transaction.description || '');
     setTagsText(visibleUserTags(transaction.tags).join(', '));
     setSelectedCategory(transaction.category_id ? String(transaction.category_id) : '');
@@ -360,6 +364,9 @@ export default function TransactionEditDialogV38({
     if (parsed.date) {
       setDate(parsed.date);
     }
+    if (parsed.time) {
+      setTime(parsed.time);
+    }
     if (parsed.merchant) {
       setDescription(parsed.merchant);
     }
@@ -555,7 +562,12 @@ export default function TransactionEditDialogV38({
         finalReceiptRef = await saveReceiptAttachment(supabase, user.id, newReceiptData.compressedBlob);
       }
 
-      const finalTags = mergeEditedTransactionTags(transaction.tags, tagsText, finalReceiptRef);
+      const finalTags = mergeEditedTransactionTags(
+        transaction.tags,
+        tagsText,
+        finalReceiptRef,
+        time,
+      );
 
       if (!splitMode) {
         const category = sortedCategories.find((c) => String(c.id) === String(selectedCategory));
@@ -663,8 +675,9 @@ export default function TransactionEditDialogV38({
     if (!transaction) return '';
     try {
       const formattedDate = format(parseISO(transaction.transaction_date), 'd MMMM yyyy', { locale: id });
+      const savedTime = extractTransactionTime(transaction.tags);
       const walletLabel = transaction.wallets?.name || transaction.payment_method || 'Manual';
-      return `${formattedDate} · ${walletLabel}`;
+      return `${formattedDate}${savedTime ? ` · ${savedTime}` : ''} · ${walletLabel}`;
     } catch {
       return transaction.wallets?.name || '';
     }
@@ -681,7 +694,6 @@ export default function TransactionEditDialogV38({
       >
         {transaction && (
           <form onSubmit={handleSave} noValidate className="space-y-4">
-            {/* Type Switcher + Hero Formatted Amount */}
             <section className="rounded-[1.6rem] bg-white/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10 p-4 sm:p-5">
               <div
                 role="group"
@@ -756,7 +768,6 @@ export default function TransactionEditDialogV38({
               </div>
             </section>
 
-            {/* Core Details: Date, Wallet, Description, Money Tags */}
             <section className="rounded-[1.6rem] bg-white/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
@@ -777,11 +788,48 @@ export default function TransactionEditDialogV38({
                       setDate(event.target.value);
                       if (formError) setFormError('');
                     }}
-                    className="w-full min-h-[48px] rounded-2xl px-4 py-3 text-sm font-medium outline-none"
+                    className="w-full min-h-[48px] rounded-2xl px-4 py-3 text-sm font-medium tabular-nums outline-none"
                   />
                 </div>
 
                 <div>
+                  <label
+                    htmlFor={`${uid}-time`}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
+                  >
+                    <Clock size={14} aria-hidden="true" />
+                    <span>Jam · opsional</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={`${uid}-time`}
+                      name="transactionTime"
+                      type="time"
+                      value={time}
+                      onChange={(event) => {
+                        setTime(event.target.value);
+                        if (formError) setFormError('');
+                      }}
+                      className="min-w-0 flex-1 min-h-[48px] rounded-2xl px-4 py-3 text-sm font-medium tabular-nums outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTime(time ? '' : format(new Date(), 'HH:mm'));
+                        if (formError) setFormError('');
+                      }}
+                      className={`min-h-[48px] px-3.5 rounded-2xl liquid-nav-pill text-xs font-semibold shrink-0 transition-colors ${
+                        time
+                          ? 'text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-300'
+                          : 'text-indigo-700 dark:text-indigo-300'
+                      }`}
+                    >
+                      {time ? 'Kosongkan' : 'Sekarang'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
                   <label
                     htmlFor={`${uid}-wallet`}
                     className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
@@ -862,7 +910,6 @@ export default function TransactionEditDialogV38({
               </div>
             </section>
 
-            {/* Receipt Attachment / Live Camera / OCR Section */}
             <section className="rounded-[1.6rem] bg-white/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
@@ -1011,7 +1058,6 @@ export default function TransactionEditDialogV38({
               )}
             </section>
 
-            {/* Split Transaction + Visual Category Grid */}
             <section className="rounded-[1.6rem] bg-white/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
               {isPartOfSplitGroup && !editingFullSplitGroup && (
                 <div className="rounded-2xl bg-sky-500/10 border border-sky-500/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1249,7 +1295,6 @@ export default function TransactionEditDialogV38({
               </div>
             )}
 
-            {/* Footer Actions */}
             <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-2.5 pt-1">
               <button
                 type="button"

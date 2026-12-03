@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Camera,
   Check,
+  Clock,
   Hash,
   ListChecks,
   Maximize2,
@@ -54,6 +55,7 @@ export default function InputDataV36() {
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [time, setTime] = useState('');
   const [description, setDescription] = useState('');
   const [tagsText, setTagsText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -274,6 +276,9 @@ export default function InputDataV36() {
         if (parsed.date) {
           setDate(parsed.date);
         }
+        if (parsed.time) {
+          setTime(parsed.time);
+        }
         if (parsed.merchant) {
           setDescription(parsed.merchant);
         }
@@ -392,6 +397,7 @@ export default function InputDataV36() {
 
   const resetFormFields = () => {
     setAmount('');
+    setTime('');
     setDescription('');
     setTagsText('');
     setSplits([newSplitRow(), newSplitRow()]);
@@ -418,7 +424,7 @@ export default function InputDataV36() {
       }
     }
 
-    const finalTags = withReceiptTag(parseUserTagsInput(tagsText), receiptRef);
+    const finalTags = withReceiptTag(parseUserTagsInput(tagsText), receiptRef, time);
     let rowsToInsert = [];
 
     if (splitMode) {
@@ -742,11 +748,38 @@ export default function InputDataV36() {
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full mt-2 rounded-2xl px-4 py-3.5 font-medium text-sm outline-none"
+                    className="w-full min-h-[48px] mt-2 rounded-2xl px-4 py-3 font-medium text-sm tabular-nums outline-none"
                   />
                 </div>
 
                 <div>
+                  <label htmlFor="tx-time" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    <Clock size={14} aria-hidden="true" /> Jam · opsional
+                  </label>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      id="tx-time"
+                      name="transactionTime"
+                      type="time"
+                      value={time}
+                      onChange={(e) => setTime(e.target.value)}
+                      className="min-w-0 flex-1 min-h-[48px] rounded-2xl px-4 py-3 font-medium text-sm tabular-nums outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTime(time ? '' : format(new Date(), 'HH:mm'))}
+                      className={`min-h-[48px] px-3.5 rounded-2xl liquid-nav-pill text-xs font-semibold shrink-0 transition-colors ${
+                        time
+                          ? 'text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-300'
+                          : 'text-indigo-600 dark:text-indigo-300'
+                      }`}
+                    >
+                      {time ? 'Kosongkan' : 'Sekarang'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
                   <label htmlFor="tx-wallet" className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
                     <WalletCards size={14} aria-hidden="true" /> Sumber dana
                   </label>
@@ -755,7 +788,7 @@ export default function InputDataV36() {
                     name="walletId"
                     value={selectedWallet}
                     onChange={(e) => setSelectedWallet(e.target.value)}
-                    className="w-full mt-2 rounded-2xl px-4 py-3.5 font-medium text-sm outline-none"
+                    className="w-full min-h-[48px] mt-2 rounded-2xl px-4 py-3 font-medium text-sm outline-none"
                   >
                     {wallets.map((wallet) => (
                       <option key={wallet.id} value={wallet.id}>
@@ -1023,6 +1056,10 @@ export default function InputDataV36() {
                     <span className="font-medium">{selectedCategoryData?.name || 'Belum dipilih'}</span>
                   </div>
                 )}
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Waktu</span>
+                  <span className="font-medium tabular-nums">{date}{time ? ` · ${time}` : ''}</span>
+                </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-slate-500 dark:text-slate-400">Dompet</span>
                   <span className="font-medium">{selectedWalletData?.name || 'Belum dipilih'}</span>

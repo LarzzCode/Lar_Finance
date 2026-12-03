@@ -3,7 +3,13 @@ import { Hash, Save, Search, Tags } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { extractReceiptRef, fetchAllUserRows, rupiah, visibleUserTags, withReceiptTag } from '../lib/financeDataV35';
+import {
+  extractReceiptRef,
+  fetchAllUserRows,
+  mergeEditedTransactionTags,
+  rupiah,
+  visibleUserTags,
+} from '../lib/financeDataV35';
 
 const parseTags = (value) =>
   [...new Set(
@@ -76,8 +82,7 @@ export default function MoneyTagsV36() {
 
   const saveTags = async (tx) => {
     const userTags = parseTags(drafts[tx.id]);
-    const billTags = (tx.tags || []).filter((t) => String(t).toLowerCase().startsWith('bill:'));
-    const tags = withReceiptTag([...userTags, ...billTags], extractReceiptRef(tx.tags));
+    const tags = mergeEditedTransactionTags(tx.tags, userTags, extractReceiptRef(tx.tags));
     setSavingId(tx.id);
     const { error } = await supabase
       .from('transactions')

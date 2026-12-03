@@ -3,12 +3,15 @@ import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
 import {
   calculateWalletBalances,
+  extractTransactionTime,
   fetchAllUserRows,
   loadAccessibleCategories,
+  normalizeTransactionTime,
   parseUserTagsInput,
   sanitizeSpreadsheetCell,
   stripSpreadsheetFormulaEscape,
   visibleUserTags,
+  withReceiptTag,
 } from './financeDataV35';
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
@@ -184,6 +187,7 @@ export async function exportFinanceBackup({ supabase, user }) {
   const transactionRows = transactions.map((tx) => [
     tx.id,
     tx.transaction_date || '',
+    extractTransactionTime(tx.tags),
     monthLabel(monthKey(tx.transaction_date)),
     tx.categories?.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
     tx.category_id ?? '',
@@ -200,10 +204,10 @@ export async function exportFinanceBackup({ supabase, user }) {
   XLSX.utils.book_append_sheet(workbook, createDataSheet({
     title: 'TRANSAKSI AKTIF · RAW DATA',
     subtitle: 'Jangan hapus kolom ID bila file digunakan sebagai arsip/audit.',
-    headers: ['ID', 'Tanggal', 'Bulan', 'Jenis', 'Kategori ID', 'Kategori', 'Wallet ID', 'Dompet', 'Deskripsi', 'Nominal', 'Payment Method', 'Tags', 'Split Group ID', 'Created At'],
+    headers: ['ID', 'Tanggal', 'Jam', 'Bulan', 'Jenis', 'Kategori ID', 'Kategori', 'Wallet ID', 'Dompet', 'Deskripsi', 'Nominal', 'Payment Method', 'Tags', 'Split Group ID', 'Created At'],
     rows: transactionRows,
-    widths: [10, 13, 18, 13, 12, 22, 38, 18, 38, 16, 20, 26, 38, 24],
-    numericColumns: [0, 4, 9],
+    widths: [10, 13, 9, 18, 13, 12, 22, 38, 18, 38, 16, 20, 26, 38, 24],
+    numericColumns: [0, 5, 10],
   }), 'Transaksi');
 
   const monthlyRows = [...monthlyMap.values()]
@@ -407,6 +411,7 @@ export async function importFinanceBackup({ supabase, user, file }) {
 
   const headers = rawMatrix[headerRowIdx].map(normalizeHeader);
   const idxDate = headers.findIndex((h) => h === 'tanggal' || h === 'date' || h === 'transaction_date');
+  const idxTime = headers.findIndex((h) => h === 'jam' || h === 'time' || h === 'waktu');
   const idxAmount = headers.findIndex((h) => h === 'nominal' || h === 'amount' || h === 'jumlah');
   const idxType = headers.findIndex((h) => h === 'jenis' || h === 'type' || h === 'tipe');
   const idxCategory = headers.findIndex((h) => h === 'kategori' || h === 'category');
@@ -524,7 +529,10 @@ export async function importFinanceBackup({ supabase, user, file }) {
       ? stripSpreadsheetFormulaEscape(String(row[idxDesc] || '')).trim()
       : '';
     const rawTags = idxTags >= 0 ? stripSpreadsheetFormulaEscape(String(row[idxTags] || '')) : '';
-    const tags = parseUserTagsInput(rawTags);
+    const txTime = idxTime >= 0
+      ? normalizeTransactionTime(stripSpreadsheetFormulaEscape(String(row[idxTime] || '')))
+      : '';
+    const tags = withReceiptTag(parseUserTagsInput(rawTags), '', txTime);
 
     const sig = txSignature({
       date: parsedDate,

@@ -28,9 +28,21 @@ export const rupiahPlain = (value) =>
 
 export const rupiah = (value) => (globalStealthMode ? 'Rp ••••••' : rupiahPlain(value));
 
+export const normalizeTransactionTime = (value) => {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/^([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.][0-5]\d)?$/);
+  if (!match) return '';
+  return `${match[1].padStart(2, '0')}:${match[2]}`;
+};
+
 export const isInternalSystemTag = (tag) => {
   const normalized = String(tag || '').trim().toLowerCase();
-  return normalized.startsWith('receipt:') || normalized.startsWith('bill:');
+  return (
+    normalized.startsWith('receipt:')
+    || normalized.startsWith('bill:')
+    || normalized.startsWith('time:')
+  );
 };
 
 export const visibleUserTags = (tags = []) =>
@@ -42,6 +54,12 @@ export const extractReceiptRef = (tags = []) => {
   return hit ? String(hit).slice('receipt:'.length) : '';
 };
 
+export const extractTransactionTime = (tags = []) => {
+  if (!Array.isArray(tags)) return '';
+  const hit = tags.find((tag) => String(tag || '').toLowerCase().startsWith('time:'));
+  return hit ? normalizeTransactionTime(String(hit).slice('time:'.length)) : '';
+};
+
 export const parseUserTagsInput = (value) =>
   [...new Set(
     String(value || '')
@@ -51,25 +69,60 @@ export const parseUserTagsInput = (value) =>
       .map((tag) => tag.slice(0, 40))
   )];
 
-export const withReceiptTag = (userTags = [], receiptRef = '') => {
+export const withReceiptTag = (userTags = [], receiptRef = '', transactionTime = undefined) => {
   const normalizedInput = Array.isArray(userTags) ? userTags : parseUserTagsInput(userTags);
   const cleaned = visibleUserTags(normalizedInput);
   const billTags = (Array.isArray(userTags) ? userTags : []).filter((tag) =>
     String(tag || '').toLowerCase().startsWith('bill:')
   );
-  return receiptRef ? [...cleaned, ...billTags, `receipt:${receiptRef}`] : [...cleaned, ...billTags];
+  const resolvedTime =
+    transactionTime === undefined
+      ? extractTransactionTime(Array.isArray(userTags) ? userTags : [])
+      : normalizeTransactionTime(transactionTime);
+  const next = [...cleaned, ...billTags];
+  if (resolvedTime) next.push(`time:${resolvedTime}`);
+  if (receiptRef) next.push(`receipt:${receiptRef}`);
+  return next;
 };
 
-export const mergeEditedTransactionTags = (originalTags = [], userTagsInput = '', nextReceiptRef = '') => {
+export const mergeEditedTransactionTags = (
+  originalTags = [],
+  userTagsInput = '',
+  nextReceiptRef = '',
+  nextTransactionTime = undefined,
+) => {
   const editedUserTags = Array.isArray(userTagsInput)
     ? visibleUserTags(userTagsInput)
     : parseUserTagsInput(userTagsInput);
   const preservedBillTags = (Array.isArray(originalTags) ? originalTags : []).filter((tag) =>
     String(tag || '').toLowerCase().startsWith('bill:')
   );
-  return nextReceiptRef
-    ? [...editedUserTags, ...preservedBillTags, `receipt:${nextReceiptRef}`]
-    : [...editedUserTags, ...preservedBillTags];
+  const resolvedTime =
+    nextTransactionTime === undefined
+      ? extractTransactionTime(originalTags)
+      : normalizeTransactionTime(nextTransactionTime);
+  const next = [...editedUserTags, ...preservedBillTags];
+  if (resolvedTime) next.push(`time:${resolvedTime}`);
+  if (nextReceiptRef) next.push(`receipt:${nextReceiptRef}`);
+  return next;
+};
+
+export const compareTransactionsChronologically = (a, b) => {
+  const dateA = String(a?.transaction_date || '');
+  const dateB = String(b?.transaction_date || '');
+  if (dateA !== dateB) return dateB.localeCompare(dateA);
+
+  const timeA = extractTransactionTime(a?.tags);
+  const timeB = extractTransactionTime(b?.tags);
+  if (timeA && timeB && timeA !== timeB) {
+    return timeB.localeCompare(timeA);
+  }
+
+  const createdA = String(a?.created_at || '');
+  const createdB = String(b?.created_at || '');
+  if (createdA !== createdB) return createdB.localeCompare(createdA);
+
+  return Number(b?.id || 0) - Number(a?.id || 0);
 };
 
 export const computeCategoryFrequencies = (transactions = []) => {

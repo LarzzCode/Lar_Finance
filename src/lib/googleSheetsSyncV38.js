@@ -2,12 +2,15 @@ import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
 import {
   calculateWalletBalances,
+  extractTransactionTime,
   fetchAllUserRows,
   loadAccessibleCategories,
+  normalizeTransactionTime,
   parseUserTagsInput,
   sanitizeSpreadsheetCell,
   stripSpreadsheetFormulaEscape,
   visibleUserTags,
+  withReceiptTag,
 } from './financeDataV35.js';
 
 const configStorageKey = (userId) => `lar-finance-gsheets-config:${userId}`;
@@ -715,9 +718,10 @@ function readSheetObjects(ss, tabName) {
 const SHEET_SPECS = {
   Transaksi: {
     tabColor: "#059669",
-    colWidths: [76, 112, 145, 120, 88, 155, 110, 145, 265, 150, 130, 165, 110, 175],
+    colWidths: [76, 112, 145, 120, 88, 155, 110, 145, 265, 150, 130, 165, 110, 175, 92],
     dateCols: [2],
-    centerCols: [1, 4, 5],
+    textCols: [15],
+    centerCols: [1, 4, 5, 15],
     rightCols: [10],
     moneyCols: [10],
     boldCols: [8, 10],
@@ -916,6 +920,7 @@ export function buildFullSheetsTables({
       sanitizeSpreadsheetCell(visibleUserTags(tx.tags).join(', ')),
       tx.split_group_id || '',
       tx.created_at || '',
+      extractTransactionTime(tx.tags),
     ];
   });
 
@@ -1035,6 +1040,7 @@ export function buildFullSheetsTables({
           'Tags',
           'Split Group ID',
           'Created At',
+          'Jam',
         ],
         rows: txRows,
       },
@@ -1371,7 +1377,9 @@ export async function restoreFromGoogleSheets({ supabase, user, configOverride =
 
     if (!wallet || !category) continue;
 
-    const tags = parseUserTagsInput(stripSpreadsheetFormulaEscape(String(row.Tags || '')));
+    const userTags = parseUserTagsInput(stripSpreadsheetFormulaEscape(String(row.Tags || '')));
+    const txTime = normalizeTransactionTime(stripSpreadsheetFormulaEscape(String(row.Jam || '')));
+    const tags = withReceiptTag(userTags, '', txTime);
 
     rowsToInsert.push({
       user_id: user.id,

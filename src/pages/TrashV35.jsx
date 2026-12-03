@@ -5,7 +5,7 @@ import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { rupiah } from '../lib/financeDataV35';
+import { extractTransactionTime, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 
 export default function TrashV35() {
@@ -65,7 +65,7 @@ export default function TrashV35() {
       <div className="max-w-5xl mx-auto px-4 md:px-8">
         <header className="mb-8 max-w-3xl">
           <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-300 mb-2">
-            <Undo2 size={16} />
+            <Undo2 size={16} aria-hidden="true" />
             <span className="text-[10px] uppercase tracking-[0.16em] font-medium">Data Quality / Safety</span>
           </div>
           <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Trash transaksi</h1>
@@ -76,11 +76,11 @@ export default function TrashV35() {
 
         {loading ? (
           <div className="space-y-3">
-            {[1,2,3].map((item) => <div key={item} className="h-24 liquid-nav rounded-[1.8rem] animate-pulse" />)}
+            {[1, 2, 3].map((item) => <div key={item} className="h-24 liquid-nav rounded-[1.8rem] animate-pulse" />)}
           </div>
         ) : !items.length ? (
           <div className="liquid-nav rounded-[2.2rem] py-16 px-6 text-center">
-            <Trash2 size={30} className="mx-auto text-slate-300 mb-4" />
+            <Trash2 size={30} className="mx-auto text-slate-300 mb-4" aria-hidden="true" />
             <h2 className="text-xl font-semibold">Trash kosong</h2>
             <p className="text-sm text-slate-500 mt-2">Belum ada transaksi yang dipindahkan ke Trash.</p>
           </div>
@@ -88,6 +88,7 @@ export default function TrashV35() {
           <section className="space-y-3">
             {items.map((item) => {
               const income = item.categories?.type === 'income';
+              const txTime = extractTransactionTime(item.tags);
               const expired = item.expires_at ? new Date(item.expires_at).getTime() < Date.now() : false;
               const expiresIn = item.expires_at
                 ? formatDistanceToNowStrict(parseISO(item.expires_at), { locale: id, addSuffix: true })
@@ -106,8 +107,8 @@ export default function TrashV35() {
                         )}
                       </div>
 
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        {item.transaction_date || '-'} · {item.categories?.name || 'Tanpa kategori'} · {item.wallets?.name || item.payment_method || 'Manual'}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                        {item.transaction_date || '-'}{txTime ? ` · ${txTime}` : ''} · {item.categories?.name || 'Tanpa kategori'} · {item.wallets?.name || item.payment_method || 'Manual'}
                       </p>
 
                       <p className="text-[10px] text-slate-400 mt-2">
@@ -117,25 +118,27 @@ export default function TrashV35() {
                     </div>
 
                     <div className="flex items-center justify-between md:justify-end gap-3">
-                      <p className={`text-lg font-semibold whitespace-nowrap ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                      <p className={`lf-money text-lg font-semibold whitespace-nowrap tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
                         {income ? '+' : '-'}{rupiah(item.amount)}
                       </p>
 
                       <button
+                        type="button"
                         disabled={busyId === item.id || expired}
                         onClick={() => restore(item)}
-                        className="h-10 px-3 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium inline-flex items-center gap-2 disabled:opacity-35"
+                        className="min-h-[44px] px-3.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium inline-flex items-center gap-2 disabled:opacity-35"
                       >
-                        <RotateCcw size={14} /> {expired ? 'Expired' : 'Restore'}
+                        <RotateCcw size={14} aria-hidden="true" /> {expired ? 'Expired' : 'Restore'}
                       </button>
 
                       <button
+                        type="button"
                         disabled={busyId === item.id}
                         onClick={() => permanentlyDelete(item)}
-                        className="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center disabled:opacity-50"
+                        className="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center disabled:opacity-50"
                         aria-label="Hapus permanen"
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={15} aria-hidden="true" />
                       </button>
                     </div>
                   </div>

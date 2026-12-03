@@ -265,6 +265,25 @@ function extractReceiptDate(lines, fallbackDate) {
   return fallbackDate;
 }
 
+function extractReceiptTime(lines) {
+  for (const line of lines) {
+    const zonedOrLabeled = line.match(
+      /\b(?:(?:pukul|pkl|jam|waktu)\s*[:-]?\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.][0-5]\d)?\s*(?:wib|wita|wit)\b/i
+    ) || line.match(
+      /\b(?:pukul|pkl|jam|waktu)\s*[:-]?\s*([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.][0-5]\d)?\b/i
+    );
+    if (zonedOrLabeled) {
+      return `${zonedOrLabeled[1].padStart(2, '0')}:${zonedOrLabeled[2]}`;
+    }
+
+    const colonClock = line.match(/(?:^|[^\d:])([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?=$|[^\d:])/);
+    if (colonClock) {
+      return `${colonClock[1]}:${colonClock[2]}`;
+    }
+  }
+  return '';
+}
+
 function findCategoryByIntent(intentKey, typedCategories) {
   const matcher = INTENT_CATEGORY_MATCHERS[intentKey];
   if (!matcher) return null;
@@ -632,6 +651,7 @@ export function parseIndonesianReceiptText(
   const type = isIncome ? 'income' : 'expense';
   const amount = extractTotalAmount(lines);
   const date = extractReceiptDate(lines, fallbackDate);
+  const time = extractReceiptTime(lines);
   const merchant = extractMerchant(lines, text);
 
   let matchedWalletId = '';
@@ -663,6 +683,7 @@ export function parseIndonesianReceiptText(
     type,
     amount,
     date,
+    time,
     merchant,
     matchedWalletId,
     suggestedCategoryId,

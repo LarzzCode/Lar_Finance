@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   calculateWalletBalances,
+  compareTransactionsChronologically,
   computeCategoryFrequencies,
   extractReceiptRef,
+  extractTransactionTime,
   fetchAllUserRows,
   mergeEditedTransactionTags,
+  normalizeTransactionTime,
   parseUserTagsInput,
   rupiah,
   rupiahPlain,
@@ -215,6 +218,7 @@ describe('parseIndonesianReceiptText', () => {
     const parsedRetail = parseIndonesianReceiptText(indomaretReceipt, { wallets, categories });
     assert.equal(parsedRetail.merchant, 'Indomaret');
     assert.equal(parsedRetail.date, '2026-11-24');
+    assert.equal(parsedRetail.time, '19:42');
     assert.equal(parsedRetail.amount, 31300);
     assert.equal(parsedRetail.items.length, 2);
     assert.equal(parsedRetail.items[0].amount, 6400);
@@ -233,6 +237,7 @@ describe('parseIndonesianReceiptText', () => {
     assert.equal(parsedQris.type, 'expense');
     assert.equal(parsedQris.merchant, 'Kopi Kenangan');
     assert.equal(parsedQris.date, '2026-11-26');
+    assert.equal(parsedQris.time, '10:15');
     assert.equal(parsedQris.amount, 48500);
     assert.equal(parsedQris.matchedWalletId, 'w-bca');
     assert.equal(parsedQris.suggestedCategoryId, '10');
@@ -543,5 +548,71 @@ describe('Security Hardening V3.9 (formula guard, private receipts, logout clean
 
     assert.equal(store.has('lar-finance-gsheets-config:u-77'), false);
     assert.equal(store.has('lar-finance-offline-queue:u-77'), false);
+  });
+});
+
+describe('Optional Transaction Time (HH:mm)', () => {
+  it('normalizes optional wall-clock time, hides internal time:* tags, preserves time across tag edits, and sorts same-day transactions chronologically', () => {
+    assert.equal(normalizeTransactionTime(''), '');
+    assert.equal(normalizeTransactionTime(null), '');
+    assert.equal(normalizeTransactionTime('9:05'), '09:05');
+    assert.equal(normalizeTransactionTime('14.37'), '14:37');
+    assert.equal(normalizeTransactionTime('23:59:12'), '23:59');
+    assert.equal(normalizeTransactionTime('25:00'), '');
+
+    const createdTags = withReceiptTag(['sarapan', 'bill:7'], 'storage:receipts/u1/r.webp', '08:15');
+    assert.deepEqual(visibleUserTags(createdTags), ['sarapan']);
+    assert.equal(extractTransactionTime(createdTags), '08:15');
+    assert.equal(extractReceiptRef(createdTags), 'storage:receipts/u1/r.webp');
+
+    // Editing user tags alone preserves existing time:08:15 when nextTransactionTime is omitted.
+    const preserved = mergeEditedTransactionTags(createdTags, 'sarapan, kantor', 'storage:receipts/u1/r.webp');
+    assert.equal(extractTransactionTime(preserved), '08:15');
+    assert.deepEqual(visibleUserTags(preserved), ['sarapan', 'kantor']);
+
+    // Updating or clearing time in Edit Transaction modal updates or removes time:* cleanly.
+    const updatedTime = mergeEditedTransactionTags(createdTags, 'sarapan', 'storage:receipts/u1/r.webp', '19:40');
+    assert.equal(extractTransactionTime(updatedTime), '19:40');
+
+    const clearedTime = mergeEditedTransactionTags(updatedTime, 'sarapan', 'storage:receipts/u1/r.webp', '');
+    assert.equal(extractTransactionTime(clearedTime), '');
+
+    const morningLoggedLate = {
+      id: 10,
+      transaction_date: '2026-12-04',
+      created_at: '2026-12-04T21:00:00Z',
+      tags: ['time:07:30'],
+    };
+    const eveningLoggedEarlier = {
+      id: 9,
+      transaction_date: '2026-12-04',
+      created_at: '2026-12-04T19:05:00Z',
+      tags: ['time:19:00'],
+    };
+    const sorted = [morningLoggedLate, eveningLoggedEarlier].sort(compareTransactionsChronologically);
+    assert.equal(sorted[0].id, 9);
+    assert.equal(sorted[1].id, 10);
+
+    // Google Sheets mirror keeps Nominal at column index 9 (10th column) and appends Jam at column index 14 (15th column).
+    const mirror = buildFullSheetsTables({
+      userEmail: 'gilar@example.com',
+      transactions: [
+        {
+          id: 55,
+          amount: 18000,
+          transaction_date: '2026-12-04',
+          description: 'Kopi Pagi',
+          tags: ['ngopi', 'time:08:20'],
+          categories: { name: 'Coffee', type: 'expense' },
+          wallets: { name: 'Tunai' },
+        },
+      ],
+      wallets: [{ id: 'w1', name: 'Tunai', saldo_awal: 100000 }],
+    });
+    assert.equal(mirror.tables.Transaksi.headers[9], 'Nominal');
+    assert.equal(mirror.tables.Transaksi.headers[14], 'Jam');
+    assert.equal(mirror.tables.Transaksi.rows[0][9], 18000);
+    assert.equal(mirror.tables.Transaksi.rows[0][11], 'ngopi');
+    assert.equal(mirror.tables.Transaksi.rows[0][14], '08:20');
   });
 });
