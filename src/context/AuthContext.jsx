@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { clearOfflineQueue, getOfflineQueue, syncOfflineQueue } from '../lib/offlineQueue';
 import { clearLocalSheetsConfig } from '../lib/googleSheetsSyncV38';
 import { clearUserIdbReceipts } from '../lib/receiptScannerV38';
+import { clearLocalHabitCaches, clearLocalPresetsCache } from '../lib/habitsAndPresetsV39';
 
 const AuthContext = createContext();
 
@@ -68,6 +69,8 @@ export const AuthProvider = ({ children }) => {
       }
 
       clearLocalSheetsConfig(currentUserId);
+      clearLocalPresetsCache(currentUserId);
+      clearLocalHabitCaches(currentUserId);
       clearOfflineQueue(currentUserId);
       await clearUserIdbReceipts(currentUserId);
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addMonths, endOfWeek, format, isSameMonth, startOfWeek, subMonths, subWeeks } from 'date-fns';
 import { id } from 'date-fns/locale';
@@ -29,10 +29,14 @@ import {
   extractReceiptRef,
   extractTransactionTime,
   fetchAllUserRows,
+  loadAccessibleCategories,
   rupiah,
 } from '../lib/financeDataV35';
 import { buildFinancialForecast } from '../lib/forecastingV33';
+import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
 import ForecastSnapshotV33 from '../components/ForecastSnapshotV33';
+import QuickPresetsPanelV39 from '../components/QuickPresetsPanelV39';
+import DailyHabitCardV39 from '../components/DailyHabitCardV39';
 
 const percentChange = (current, previous) => {
   if (previous <= 0) return current > 0 ? 100 : 0;
@@ -45,6 +49,9 @@ export default function HomeV37() {
   const { isStealth, toggleStealth } = usePrivacy();
   const [profile, setProfile] = useState({ full_name: '', avatar_url: '' });
   const [allTx, setAllTx] = useState([]);
+  const [walletsList, setWalletsList] = useState([]);
+  const [categoriesList, setCategoriesList] = useState([]);
+  const [presets, setPresets] = useState(() => loadQuickPresets(user));
   const [budgets, setBudgets] = useState([]);
   const [walletCount, setWalletCount] = useState(0);
   const [forecastData, setForecastData] = useState(null);
@@ -53,75 +60,87 @@ export default function HomeV37() {
   const [selectedMonthDate, setSelectedMonthDate] = useState(new Date());
 
   useEffect(() => {
-    if (!user) return;
+    const syncPresets = () => setPresets(loadQuickPresets(user));
+    syncPresets();
+    window.addEventListener(HABIT_EVENTS.PRESETS_CHANGED, syncPresets);
+    return () => window.removeEventListener(HABIT_EVENTS.PRESETS_CHANGED, syncPresets);
+  }, [user?.id, user?.user_metadata?.quick_presets]);
 
-    const load = async () => {
-      setLoading(true);
+  const userId = user?.id;
 
-      const [
-        profileRes,
-        txRes,
-        walletRes,
-        transferRes,
-        adjustmentRes,
-        budgetRes,
-        subRes,
-        recurringRes,
-        sinkingRes,
-        goalRes,
-      ] = await Promise.all([
-        supabase.from('profiles').select('full_name, avatar_url').eq('id', user.id).single(),
-        fetchAllUserRows(() =>
-          supabase
-            .from('transactions')
-            .select('id, amount, category_id, wallet_id, transaction_date, description, created_at, tags, categories(name, type), wallets(name)')
-            .eq('user_id', user.id)
-            .order('transaction_date', { ascending: false })
-            .order('created_at', { ascending: false })
-        ),
-        supabase.from('wallets').select('*').eq('user_id', user.id),
-        fetchAllUserRows(() =>
-          supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at').eq('user_id', user.id)
-        ),
-        supabase.from('wallet_adjustments').select('amount, wallet_id, adjustment_date, actual_balance, created_at').eq('user_id', user.id),
-        supabase.from('budgets').select('id, amount, category_id, categories(name)').eq('user_id', user.id),
-        supabase.from('subscriptions').select('id, name, amount, due_date, category_id').eq('user_id', user.id),
-        supabase.from('recurring_transactions').select('id, name, type, amount, day_of_month, category_id, is_active, last_posted_month').eq('user_id', user.id),
-        supabase.from('sinking_fund_contributions').select('amount').eq('user_id', user.id),
-        supabase.from('goals').select('current_amount').eq('user_id', user.id),
-      ]);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!userId) return;
+    if (!silent) setLoading(true);
 
-      if (profileRes.data) setProfile(profileRes.data);
+    const [
+      profileRes,
+      txRes,
+      walletRes,
+      categoryRes,
+      transferRes,
+      adjustmentRes,
+      budgetRes,
+      subRes,
+      recurringRes,
+      sinkingRes,
+      goalRes,
+    ] = await Promise.all([
+      supabase.from('profiles').select('full_name, avatar_url').eq('id', userId).single(),
+      fetchAllUserRows(() =>
+        supabase
+          .from('transactions')
+          .select('id, amount, category_id, wallet_id, transaction_date, description, created_at, tags, categories(name, type), wallets(name)')
+          .eq('user_id', userId)
+          .order('transaction_date', { ascending: false })
+          .order('created_at', { ascending: false })
+      ),
+      supabase.from('wallets').select('*').eq('user_id', userId).order('created_at'),
+      loadAccessibleCategories(supabase, userId),
+      fetchAllUserRows(() =>
+        supabase.from('transfers').select('amount, from_wallet_id, to_wallet_id, transfer_date, created_at').eq('user_id', userId)
+      ),
+      supabase.from('wallet_adjustments').select('amount, wallet_id, adjustment_date, actual_balance, created_at').eq('user_id', userId),
+      supabase.from('budgets').select('id, amount, category_id, categories(name)').eq('user_id', userId),
+      supabase.from('subscriptions').select('id, name, amount, due_date, category_id').eq('user_id', userId),
+      supabase.from('recurring_transactions').select('id, name, type, amount, day_of_month, category_id, is_active, last_posted_month').eq('user_id', userId),
+      supabase.from('sinking_fund_contributions').select('amount').eq('user_id', userId),
+      supabase.from('goals').select('current_amount').eq('user_id', userId),
+    ]);
 
-      const transactions = [...(txRes.data || [])].sort(compareTransactionsChronologically);
-      const wallets = walletRes.data || [];
-      const userBudgets = budgetRes.data || [];
+    if (profileRes.data) setProfile(profileRes.data);
 
-      setAllTx(transactions);
-      setBudgets(userBudgets);
-      setWalletCount(wallets.length);
+    const transactions = [...(txRes.data || [])].sort(compareTransactionsChronologically);
+    const wallets = walletRes.data || [];
+    const userBudgets = budgetRes.data || [];
 
-      const hasForecastError = [txRes, walletRes, transferRes, adjustmentRes, budgetRes, subRes, recurringRes].some((r) => r.error);
-      if (!hasForecastError) {
-        const sinkingSum = (sinkingRes.data || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
-        const goalSum = (goalRes.data || []).reduce((sum, item) => sum + Number(item.current_amount || 0), 0);
-        setForecastData(buildFinancialForecast({
-          transactions,
-          wallets,
-          transfers: transferRes.data || [],
-          adjustments: adjustmentRes.data || [],
-          budgets: userBudgets,
-          subscriptions: subRes.data || [],
-          recurring: recurringRes.data || [],
-          earmarkedAmount: sinkingSum + goalSum,
-        }));
-      }
+    setAllTx(transactions);
+    setWalletsList(wallets);
+    setCategoriesList(categoryRes.data || []);
+    setBudgets(userBudgets);
+    setWalletCount(wallets.length);
 
-      setLoading(false);
-    };
+    const hasForecastError = [txRes, walletRes, transferRes, adjustmentRes, budgetRes, subRes, recurringRes].some((r) => r.error);
+    if (!hasForecastError) {
+      const sinkingSum = (sinkingRes.data || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+      const goalSum = (goalRes.data || []).reduce((sum, item) => sum + Number(item.current_amount || 0), 0);
+      setForecastData(buildFinancialForecast({
+        transactions,
+        wallets,
+        transfers: transferRes.data || [],
+        adjustments: adjustmentRes.data || [],
+        budgets: userBudgets,
+        subscriptions: subRes.data || [],
+        recurring: recurringRes.data || [],
+        earmarkedAmount: sinkingSum + goalSum,
+      }));
+    }
 
+    setLoading(false);
+  }, [userId]);
+
+  useEffect(() => {
     load();
-  }, [user]);
+  }, [load]);
 
   const recent = useMemo(() => allTx.slice(0, 5), [allTx]);
 
@@ -364,6 +383,19 @@ export default function HomeV37() {
         </section>
 
         <ForecastSnapshotV33 preloadedForecast={forecastData} loading={loading} />
+
+        <QuickPresetsPanelV39
+          variant="home"
+          user={user}
+          wallets={walletsList}
+          categories={categoriesList}
+          presets={presets}
+          onPresetsChange={setPresets}
+          onTransactionLogged={() => load({ silent: true })}
+          loadingData={loading}
+        />
+
+        <DailyHabitCardV39 user={user} transactions={allTx} loading={loading} />
 
         <section className="grid md:grid-cols-2 gap-5 mb-5">
           <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">

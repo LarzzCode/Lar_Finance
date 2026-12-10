@@ -35,6 +35,15 @@ import {
   clearLocalSheetsConfig,
   isValidAppsScriptUrl,
 } from '../src/lib/googleSheetsSyncV38.js';
+import {
+  buildTransactionRowFromPreset,
+  calculateLoggingStreak,
+  clearLocalHabitCaches,
+  clearLocalPresetsCache,
+  loadQuickPresets,
+  saveQuickPresets,
+  shouldShowDailyReminder,
+} from '../src/lib/habitsAndPresetsV39.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -614,5 +623,148 @@ describe('Optional Transaction Time (HH:mm)', () => {
     assert.equal(mirror.tables.Transaksi.rows[0][9], 18000);
     assert.equal(mirror.tables.Transaksi.rows[0][11], 'ngopi');
     assert.equal(mirror.tables.Transaksi.rows[0][14], '08:20');
+  });
+});
+
+describe('Quick Presets & Daily Logging Streak/Reminder (habitsAndPresetsV39)', () => {
+  it('computes real logging streaks, yesterday grace window, broken streaks, bestStreak, and 7-day check-in strip', () => {
+    const now = new Date(2026, 11, 10, 21, 0, 0); // 2026-12-10 21:00
+
+    const activeToday = calculateLoggingStreak(
+      [
+        { transaction_date: '2026-12-01' },
+        { transaction_date: '2026-12-02' },
+        { transaction_date: '2026-12-03' },
+        { transaction_date: '2026-12-04' },
+        // gap on Dec 5
+        { transaction_date: '2026-12-08' },
+        { transaction_date: '2026-12-09' },
+        { transaction_date: '2026-12-10' },
+        { transaction_date: '2026-12-10' },
+        // future scheduled date ignored for streak
+        { transaction_date: '2026-12-15' },
+      ],
+      now
+    );
+
+    assert.equal(activeToday.currentStreak, 3);
+    assert.equal(activeToday.bestStreak, 4);
+    assert.equal(activeToday.todayCount, 2);
+    assert.equal(activeToday.loggedToday, true);
+    assert.equal(activeToday.atRisk, false);
+    assert.equal(activeToday.last7Days.length, 7);
+    assert.equal(activeToday.last7Days[6].date, '2026-12-10');
+    assert.equal(activeToday.last7Days[6].logged, true);
+    assert.equal(activeToday.last7Days[6].count, 2);
+    assert.equal(activeToday.last7Days[6].isToday, true);
+
+    // Not yet logged today, logged yesterday -> streak stays alive as atRisk
+    const graceWindow = calculateLoggingStreak(
+      [
+        { transaction_date: '2026-12-08' },
+        { transaction_date: '2026-12-09' },
+      ],
+      now
+    );
+    assert.equal(graceWindow.currentStreak, 2);
+    assert.equal(graceWindow.loggedToday, false);
+    assert.equal(graceWindow.atRisk, true);
+
+    // Broken streak (last log two days ago)
+    const broken = calculateLoggingStreak([{ transaction_date: '2026-12-08' }], now);
+    assert.equal(broken.currentStreak, 0);
+    assert.equal(broken.bestStreak, 1);
+    assert.equal(broken.atRisk, false);
+  });
+
+  it('triggers evening check-in reminder only after reminderTime when unlogged and undismissed', () => {
+    const settings = { enabled: true, reminderTime: '20:30', browserNotify: false };
+    const beforeTime = new Date(2026, 11, 10, 19, 45, 0);
+    const atTime = new Date(2026, 11, 10, 20, 30, 0);
+
+    assert.equal(shouldShowDailyReminder({ settings, loggedToday: false, dismissedDate: '', now: beforeTime }), false);
+    assert.equal(shouldShowDailyReminder({ settings, loggedToday: false, dismissedDate: '', now: atTime }), true);
+    assert.equal(shouldShowDailyReminder({ settings, loggedToday: true, dismissedDate: '', now: atTime }), false);
+    assert.equal(shouldShowDailyReminder({ settings, loggedToday: false, dismissedDate: '2026-12-10', now: atTime }), false);
+    assert.equal(
+      shouldShowDailyReminder({ settings: { ...settings, enabled: false }, loggedToday: false, dismissedDate: '', now: atTime }),
+      false
+    );
+  });
+
+  it('builds 1-click transaction rows from presets with optional current time and cleans caches on logout', async () => {
+    const wallets = [{ id: 'w-tunai', name: 'Tunai' }];
+    const categories = [{ id: 12, name: 'Transport', type: 'expense' }];
+    const now = new Date(2026, 11, 10, 7, 15, 0);
+
+    const withTime = buildTransactionRowFromPreset({
+      preset: {
+        id: 'p1',
+        label: 'Bensin Motor',
+        type: 'expense',
+        amount: 30000,
+        wallet_id: 'w-tunai',
+        category_id: '12',
+        description: 'Pertalite',
+        tags: ['motor', 'harian'],
+        includeCurrentTime: true,
+      },
+      userId: 'u-1',
+      wallets,
+      categories,
+      now,
+    });
+    assert.equal(withTime.error, null);
+    assert.equal(withTime.row.amount, 30000);
+    assert.equal(withTime.row.transaction_date, '2026-12-10');
+    assert.deepEqual(withTime.row.tags, ['motor', 'harian', 'time:07:15']);
+
+    const withoutTime = buildTransactionRowFromPreset({
+      preset: {
+        id: 'p2',
+        label: 'Parkir',
+        type: 'expense',
+        amount: 2000,
+        wallet_id: 'w-tunai',
+        category_id: '12',
+        includeCurrentTime: false,
+      },
+      userId: 'u-1',
+      wallets,
+      categories,
+      now,
+    });
+    assert.equal(withoutTime.error, null);
+    assert.deepEqual(withoutTime.row.tags, []);
+
+    const missingWallet = buildTransactionRowFromPreset({
+      preset: { label: 'Bad', type: 'expense', amount: 1000, wallet_id: 'missing', category_id: '12' },
+      userId: 'u-1',
+      wallets,
+      categories,
+      now,
+    });
+    assert.ok(missingWallet.error);
+
+    const store = new Map();
+    globalThis.window = {
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, v),
+        removeItem: (k) => store.delete(k),
+      },
+      dispatchEvent: () => {},
+    };
+
+    const user = { id: 'u-99', user_metadata: {} };
+    await saveQuickPresets(null, user, [
+      { label: 'Makan Siang', type: 'expense', amount: 20000, wallet_id: 'w-tunai', category_id: '12' },
+    ], { syncMetadata: false });
+    assert.equal(loadQuickPresets(user).length, 1);
+
+    clearLocalPresetsCache('u-99');
+    clearLocalHabitCaches('u-99');
+    assert.equal(store.has('lar-finance-quick-presets:u-99'), false);
+    assert.equal(store.has('lar-finance-daily-reminder:u-99'), false);
   });
 });

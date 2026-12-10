@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import {
@@ -39,10 +39,12 @@ import {
 } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import CategoryIcon from '../components/CategoryIcon';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
+import QuickPresetsPanelV39 from '../components/QuickPresetsPanelV39';
 
 const newSplitRow = () => ({ category_id: '', amount: '', label: '' });
 
@@ -50,9 +52,13 @@ export default function InputDataV36() {
   const { user } = useAuth();
   usePrivacy();
   const navigate = useNavigate();
+  const location = useLocation();
+  const initialNavPreset = location.state?.preset || null;
+  const pendingPresetRef = useRef(initialNavPreset);
+
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
-  const [type, setType] = useState('expense');
+  const [type, setType] = useState(initialNavPreset?.type === 'income' ? 'income' : 'expense');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [time, setTime] = useState('');
@@ -60,8 +66,9 @@ export default function InputDataV36() {
   const [tagsText, setTagsText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedWallet, setSelectedWallet] = useState('');
-  const [categories, setCategories] = useState([]);
+  const [allCategories, setAllCategories] = useState([]);
   const [wallets, setWallets] = useState([]);
+  const [presets, setPresets] = useState(() => loadQuickPresets(user));
   const [rules, setRules] = useState([]);
   const [historyTransactions, setHistoryTransactions] = useState([]);
   const [frequencies, setFrequencies] = useState({});
@@ -78,11 +85,53 @@ export default function InputDataV36() {
   const [liveCameraOpen, setLiveCameraOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
-  const loadData = async (preserveCategory = false, overrideType = type) => {
+  const categories = useMemo(
+    () => allCategories.filter((cat) => cat.type === type),
+    [allCategories, type]
+  );
+
+  useEffect(() => {
+    const syncPresets = () => setPresets(loadQuickPresets(user));
+    syncPresets();
+    window.addEventListener(HABIT_EVENTS.PRESETS_CHANGED, syncPresets);
+    return () => window.removeEventListener(HABIT_EVENTS.PRESETS_CHANGED, syncPresets);
+  }, [user?.id, user?.user_metadata?.quick_presets]);
+
+  const applyPresetFields = useCallback((preset, availableWallets, availableCategories) => {
+    if (!preset) return;
+    setSplitMode(false);
+    setMatchedRule(null);
+    setCategoryManual(true);
+    setAmount(preset.amount ? String(Math.round(Number(preset.amount))) : '');
+    setDescription(preset.description || preset.label || '');
+    setTagsText(Array.isArray(preset.tags) ? preset.tags.join(', ') : '');
+    setTime(preset.includeCurrentTime !== false ? format(new Date(), 'HH:mm') : '');
+
+    if (
+      preset.wallet_id
+      && availableWallets.some((wallet) => String(wallet.id) === String(preset.wallet_id))
+    ) {
+      setSelectedWallet(String(preset.wallet_id));
+    }
+
+    const targetType = preset.type === 'income' ? 'income' : 'expense';
+    if (
+      preset.category_id
+      && availableCategories.some(
+        (cat) => String(cat.id) === String(preset.category_id) && cat.type === targetType
+      )
+    ) {
+      setSelectedCategory(String(preset.category_id));
+    } else {
+      setSelectedCategory('');
+    }
+  }, []);
+
+  const loadData = async (preserveCategory = false) => {
     if (!user) return;
     setDataLoading(true);
     const [categoryRes, walletRes, txRes, transferRes, adjustmentRes, ruleRes] = await Promise.all([
-      loadAccessibleCategories(supabase, user.id, overrideType),
+      loadAccessibleCategories(supabase, user.id),
       supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at'),
       fetchAllUserRows(() =>
         supabase
@@ -125,6 +174,7 @@ export default function InputDataV36() {
 
     const txData = txRes.data || [];
     const freq = computeCategoryFrequencies(txData);
+    const loadedCategories = categoryRes.data || [];
 
     const calculated = calculateWalletBalances(
       walletRes.data || [],
@@ -133,25 +183,34 @@ export default function InputDataV36() {
       adjustmentRes.data || [],
     );
 
-    setCategories(categoryRes.data || []);
+    setAllCategories(loadedCategories);
     setWallets(calculated);
     setRules(ruleRes.data || []);
     setHistoryTransactions(txData);
     setFrequencies(freq);
-    if (!preserveCategory) {
-      setSelectedCategory('');
-      setCategoryManual(false);
-      setMatchedRule(null);
+
+    if (pendingPresetRef.current) {
+      const pending = pendingPresetRef.current;
+      pendingPresetRef.current = null;
+      applyPresetFields(pending, calculated, loadedCategories);
+      toast.success(`Template "${pending.label}" diterapkan`);
+    } else {
+      if (!preserveCategory) {
+        setSelectedCategory('');
+        setCategoryManual(false);
+        setMatchedRule(null);
+      }
+      setSelectedWallet((current) =>
+        calculated.some((wallet) => String(wallet.id) === String(current))
+          ? current
+          : calculated[0]?.id || ''
+      );
     }
-    setSelectedWallet((current) =>
-      calculated.some((wallet) => String(wallet.id) === String(current))
-        ? current
-        : calculated[0]?.id || ''
-    );
+
     setDataLoading(false);
   };
 
-  useEffect(() => { loadData(); }, [user?.id, type]);
+  useEffect(() => { loadData(); }, [user?.id]);
 
   useEffect(() => {
     return () => {
@@ -365,6 +424,15 @@ export default function InputDataV36() {
     setReceiptData(null);
   };
 
+  const applyPresetFromPanel = (preset) => {
+    const nextType = preset?.type === 'income' ? 'income' : 'expense';
+    if (nextType !== type) {
+      setType(nextType);
+    }
+    applyPresetFields(preset, wallets, allCategories);
+    toast.success(`Template "${preset.label}" diterapkan`);
+  };
+
   const changeType = (nextType) => {
     setType(nextType);
     setCategoryManual(false);
@@ -550,6 +618,26 @@ export default function InputDataV36() {
 
         <div className="grid lg:grid-cols-[1.3fr_.7fr] gap-6 lg:gap-8 items-start">
           <form onSubmit={submit} className="space-y-5">
+            <QuickPresetsPanelV39
+              variant="input"
+              user={user}
+              wallets={wallets}
+              categories={allCategories}
+              presets={presets}
+              onPresetsChange={setPresets}
+              onApplyToForm={applyPresetFromPanel}
+              draftFromForm={{
+                type,
+                amount: numericAmount,
+                wallet_id: selectedWallet,
+                category_id: selectedCategory,
+                description,
+                tags: parseUserTagsInput(tagsText),
+                includeCurrentTime: true,
+              }}
+              loadingData={dataLoading}
+            />
+
             <section
               onDragOver={(event) => {
                 event.preventDefault();

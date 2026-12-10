@@ -13,6 +13,7 @@ import AppErrorBoundary from './components/AppErrorBoundary';
 import NetworkStatus from './components/NetworkStatus';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import MonthlyBackupReminder from './components/MonthlyBackupReminder';
+import DailyCheckinReminderV39 from './components/DailyCheckinReminderV39';
 
 const LoginV3 = lazy(() => import('./pages/LoginV3'));
 const HomeV37 = lazy(() => import('./pages/HomeV37'));
@@ -175,6 +176,7 @@ function AppLayout({ children }) {
         </Suspense>
       </div>
       {user && !authScreen && <PwaInstallPrompt />}
+      {user && !authScreen && <DailyCheckinReminderV39 />}
       {user && !authScreen && <MonthlyBackupReminder />}
     </div>
   );
