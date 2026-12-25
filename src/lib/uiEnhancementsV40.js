@@ -707,3 +707,55 @@ export function filterCommandItems(items = [], query = '') {
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((entry) => entry.item);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Mobile Gesture Navigation & Pull-to-Refresh Helpers                        */
+/* -------------------------------------------------------------------------- */
+
+export const MOBILE_TAB_ROUTES = [
+  { path: '/', label: 'Home' },
+  { path: '/rekap', label: 'Laporan' },
+  { path: '/input', label: 'Catat' },
+  { path: '/wallet', label: 'Dompet' },
+  { path: '/planning', label: 'Planning' },
+];
+
+export function getAdjacentMobileTab(pathname, direction) {
+  const index = MOBILE_TAB_ROUTES.findIndex((tab) => tab.path === pathname);
+  if (index === -1) return null;
+  if (direction === 'next') return MOBILE_TAB_ROUTES[index + 1] || null;
+  if (direction === 'prev') return MOBILE_TAB_ROUTES[index - 1] || null;
+  return null;
+}
+
+export function computeDampedPull(rawDy, { maxPull = 104, resistance = 140 } = {}) {
+  if (!Number.isFinite(rawDy) || rawDy <= 0) return 0;
+  return Math.round(maxPull * (1 - Math.exp(-rawDy / resistance)) * 10) / 10;
+}
+
+export function computeDampedSwipe(rawDx, { hasTarget = true, maxDrag = 112 } = {}) {
+  if (!Number.isFinite(rawDx) || rawDx === 0) return 0;
+  const sign = rawDx < 0 ? -1 : 1;
+  const abs = Math.abs(rawDx);
+  if (hasTarget) {
+    return sign * Math.round(Math.min(maxDrag, abs * 0.72) * 10) / 10;
+  }
+  return sign * Math.round(Math.min(26, abs * 0.16) * 10) / 10;
+}
+
+export function shouldCommitSwipe({
+  dx = 0,
+  durationMs = 300,
+  distanceThreshold = 68,
+  flickDistance = 34,
+  velocityThreshold = 0.42,
+} = {}) {
+  const absDx = Math.abs(dx);
+  const safeDuration = Math.max(16, Number(durationMs) || 300);
+  const velocity = absDx / safeDuration;
+  if (absDx >= distanceThreshold || (absDx >= flickDistance && velocity >= velocityThreshold)) {
+    return dx < 0 ? 'next' : 'prev';
+  }
+  return null;
+}
+

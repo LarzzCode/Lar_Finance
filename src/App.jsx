@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'framer-motion';
 import { ArrowLeft, Home } from 'lucide-react';
@@ -16,6 +16,7 @@ import PwaInstallPrompt from './components/PwaInstallPrompt';
 import MonthlyBackupReminder from './components/MonthlyBackupReminder';
 import DailyCheckinReminderV39 from './components/DailyCheckinReminderV39';
 import CommandPaletteV40 from './components/CommandPaletteV40';
+import MobileGesturesShellV40 from './components/MobileGesturesShellV40';
 import { RouteSkeletonV40 } from './components/GlassSkeletonV40';
 
 const LoginV3 = lazy(() => import('./pages/LoginV3'));
@@ -128,6 +129,17 @@ function AppLayout({ children }) {
   const location = useLocation();
   const authScreen = ['/login', '/register', '/forgot-password', '/reset-password'].includes(location.pathname);
   const isPlanningSubroute = PLANNING_SUBROUTES.includes(location.pathname);
+  const [swipeDir, setSwipeDir] = useState(null);
+
+  const handleSwipeNavigate = useCallback((dir) => {
+    setSwipeDir(dir);
+  }, []);
+
+  useEffect(() => {
+    if (!swipeDir) return undefined;
+    const timer = window.setTimeout(() => setSwipeDir(null), 240);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, swipeDir]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -140,40 +152,54 @@ function AppLayout({ children }) {
     }
   }, [user?.id]);
 
+  const pageInitial = swipeDir
+    ? { opacity: 0.65, x: swipeDir === 'next' ? 32 : -32, y: 0 }
+    : { opacity: 0, x: 0, y: 6 };
+
+  const pageTransition = swipeDir
+    ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+    : { duration: 0.16, ease: 'easeOut' };
+
   return (
     <div className="liquid-app">
       <NetworkStatus />
       {user && !authScreen && <NavbarV3 />}
-      {user && !authScreen && isPlanningSubroute && (
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-28">
-          <div className="flex items-center gap-2">
-            <Link
-              to="/planning"
-              className="liquid-nav-pill inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
-            >
-              <ArrowLeft size={14} aria-hidden="true" /> Kembali ke Planning
-            </Link>
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-            >
-              <Home size={13} aria-hidden="true" /> Dashboard
-            </Link>
+      <MobileGesturesShellV40
+        enableTabSwipe={Boolean(user && !authScreen)}
+        enablePullRefresh={true}
+        onSwipeNavigate={handleSwipeNavigate}
+      >
+        {user && !authScreen && isPlanningSubroute && (
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-28">
+            <div className="flex items-center gap-2">
+              <Link
+                to="/planning"
+                className="liquid-nav-pill inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
+              >
+                <ArrowLeft size={14} aria-hidden="true" /> Kembali ke Planning
+              </Link>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+              >
+                <Home size={13} aria-hidden="true" /> Dashboard
+              </Link>
+            </div>
           </div>
+        )}
+        <div className={user && !authScreen && isPlanningSubroute ? 'lf-subroute-shell' : ''}>
+          <Suspense fallback={<RouteSkeletonV40 />}>
+            <motion.div
+              key={location.pathname}
+              initial={pageInitial}
+              animate={{ opacity: 1, x: 0, y: 0 }}
+              transition={pageTransition}
+            >
+              {children}
+            </motion.div>
+          </Suspense>
         </div>
-      )}
-      <div className={user && !authScreen && isPlanningSubroute ? 'lf-subroute-shell' : ''}>
-        <Suspense fallback={<RouteSkeletonV40 />}>
-          <motion.div
-            key={location.pathname}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-          >
-            {children}
-          </motion.div>
-        </Suspense>
-      </div>
+      </MobileGesturesShellV40>
       {user && !authScreen && <CommandPaletteV40 />}
       {user && !authScreen && <PwaInstallPrompt />}
       {user && !authScreen && <DailyCheckinReminderV39 />}

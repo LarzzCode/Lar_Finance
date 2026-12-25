@@ -60,7 +60,7 @@ export default function SwipeableTxRowV40({
   };
 
   return (
-    <div className={`relative overflow-hidden rounded-2xl group ${className}`}>
+    <div data-no-tab-swipe="true" className={`relative overflow-hidden rounded-2xl group ${className}`}>
       {/* Mobile swipe reveal backdrop */}
       {offsetX > 0 && (
         <div

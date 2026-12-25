@@ -48,15 +48,20 @@ import {
   buildSevenDaySpendingSeries,
   buildTopExpenseCategories,
   COMMAND_ROUTES,
+  computeDampedPull,
+  computeDampedSwipe,
   computeWalletAllocations,
   DEFAULT_DASHBOARD_WIDGETS,
   evaluateAmountExpression,
   filterCommandItems,
+  getAdjacentMobileTab,
+  MOBILE_TAB_ROUTES,
   moveDashboardWidget,
   resolveEffectiveDark,
   resolveWalletVisual,
   sanitizeAppearanceSettings,
   sanitizeDashboardLayout,
+  shouldCommitSwipe,
 } from '../src/lib/uiEnhancementsV40.js';
 
 describe('fetchAllUserRows', () => {
@@ -909,5 +914,46 @@ describe('UI Enhancements V4.0 (uiEnhancementsV40)', () => {
 
     const emptyHits = filterCommandItems(COMMAND_ROUTES, '');
     assert.equal(emptyHits.length, COMMAND_ROUTES.length);
+  });
+});
+
+describe('Mobile Tab-Swipe & Pull-to-Refresh Helpers', () => {
+  it('matches the mobile navbar tab order and resolves adjacent tabs with boundary checks', () => {
+    assert.deepEqual(
+      MOBILE_TAB_ROUTES.map((tab) => tab.path),
+      ['/', '/rekap', '/input', '/wallet', '/planning']
+    );
+
+    assert.equal(getAdjacentMobileTab('/', 'prev'), null);
+    assert.equal(getAdjacentMobileTab('/', 'next')?.path, '/rekap');
+    assert.equal(getAdjacentMobileTab('/input', 'prev')?.path, '/rekap');
+    assert.equal(getAdjacentMobileTab('/input', 'next')?.path, '/wallet');
+    assert.equal(getAdjacentMobileTab('/planning', 'prev')?.path, '/wallet');
+    assert.equal(getAdjacentMobileTab('/planning', 'next'), null);
+    assert.equal(getAdjacentMobileTab('/budget', 'next'), null);
+    assert.equal(getAdjacentMobileTab('/profile', 'prev'), null);
+  });
+
+  it('applies smooth monotonic rubber-band damping for pull-to-refresh and tab-swipe drag', () => {
+    assert.equal(computeDampedPull(0), 0);
+    assert.equal(computeDampedPull(-30), 0);
+    const p1 = computeDampedPull(50);
+    const p2 = computeDampedPull(140);
+    const p3 = computeDampedPull(800);
+    assert.ok(p1 > 0 && p2 > p1 && p3 > p2 && p3 < 104);
+
+    assert.equal(computeDampedSwipe(0), 0);
+    assert.ok(computeDampedSwipe(-80, { hasTarget: true }) < -50);
+    assert.ok(Math.abs(computeDampedSwipe(-200, { hasTarget: false })) <= 26);
+    assert.equal(computeDampedSwipe(100, { hasTarget: true }), 72);
+  });
+
+  it('commits horizontal swipes by distance or fast flick while ignoring short slow drags', () => {
+    assert.equal(shouldCommitSwipe({ dx: -72, durationMs: 320 }), 'next');
+    assert.equal(shouldCommitSwipe({ dx: 70, durationMs: 350 }), 'prev');
+    assert.equal(shouldCommitSwipe({ dx: -40, durationMs: 80 }), 'next');
+    assert.equal(shouldCommitSwipe({ dx: 38, durationMs: 75 }), 'prev');
+    assert.equal(shouldCommitSwipe({ dx: -40, durationMs: 280 }), null);
+    assert.equal(shouldCommitSwipe({ dx: 20, durationMs: 60 }), null);
   });
 });

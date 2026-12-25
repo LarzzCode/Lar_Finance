@@ -442,6 +442,11 @@ html.dark[data-accent="amoled"].lf-reduced-blur .liquid-app main .bg-white\/60 {
 }
 
 @media (max-width: 767px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+
   .liquid-app input:not(.lf-amount-input),
   .liquid-app select,
   .liquid-app textarea {
