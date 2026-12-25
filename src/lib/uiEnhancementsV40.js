@@ -2,7 +2,6 @@ import { format, subDays } from 'date-fns';
 
 export const UI_EVENTS = {
   OPEN_COMMAND_PALETTE: 'larfinance:open-command-palette',
-  OPEN_QUICK_ADD: 'larfinance:open-quick-add',
   TRANSACTIONS_CHANGED: 'larfinance:transactions-changed',
   APPEARANCE_CHANGED: 'larfinance:appearance-changed',
 };

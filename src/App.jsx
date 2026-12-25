@@ -16,7 +16,6 @@ import PwaInstallPrompt from './components/PwaInstallPrompt';
 import MonthlyBackupReminder from './components/MonthlyBackupReminder';
 import DailyCheckinReminderV39 from './components/DailyCheckinReminderV39';
 import CommandPaletteV40 from './components/CommandPaletteV40';
-import QuickAddSheetV40 from './components/QuickAddSheetV40';
 import { RouteSkeletonV40 } from './components/GlassSkeletonV40';
 
 const LoginV3 = lazy(() => import('./pages/LoginV3'));
@@ -176,7 +175,6 @@ function AppLayout({ children }) {
         </Suspense>
       </div>
       {user && !authScreen && <CommandPaletteV40 />}
-      {user && !authScreen && <QuickAddSheetV40 />}
       {user && !authScreen && <PwaInstallPrompt />}
       {user && !authScreen && <DailyCheckinReminderV39 />}
       {user && !authScreen && <MonthlyBackupReminder />}

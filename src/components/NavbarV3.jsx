@@ -84,14 +84,6 @@ export default function NavbarV3() {
     dispatchUiEvent(UI_EVENTS.OPEN_COMMAND_PALETTE);
   };
 
-  const handleMobileFab = () => {
-    if (location.pathname === '/input') {
-      document.getElementById('transaction-amount')?.focus();
-      return;
-    }
-    dispatchUiEvent(UI_EVENTS.OPEN_QUICK_ADD);
-  };
-
   return (
     <>
       <div className="hidden md:flex fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[min(96vw,1160px)] pointer-events-none">
@@ -188,18 +180,12 @@ export default function NavbarV3() {
             const active = isPathActive(location.pathname, path);
             if (isFab) {
               return (
-                <button
-                  key={path}
-                  type="button"
-                  onClick={handleMobileFab}
-                  aria-label="Catat transaksi cepat"
-                  className="flex flex-col items-center justify-center relative -top-1"
-                >
+                <Link key={path} to={path} className="flex flex-col items-center justify-center relative -top-1">
                   <motion.span whileTap={{ scale: 0.92 }} className="liquid-primary w-11 h-11 rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] ring-white/70 dark:ring-slate-900/80 shadow-md">
                     <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
                   </motion.span>
                   <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">{label}</span>
-                </button>
+                </Link>
               );
             }
             return (

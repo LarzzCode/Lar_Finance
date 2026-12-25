@@ -185,25 +185,12 @@ export default function CommandPaletteV40() {
 
   const quickActions = useMemo(() => ([
     {
-      id: 'act-quick-add',
-      section: 'Aksi cepat',
-      title: 'Catat Cepat (Bottom Sheet)',
-      description: 'Input instan dengan chip nominal & kalkulator (shortcut N)',
-      keywords: ['tambah', 'catat', 'baru', 'quick', 'kalkulator', 'cepat'],
-      icon: CirclePlus,
-      shortcut: 'N',
-      run: () => {
-        closePalette();
-        window.setTimeout(() => dispatchUiEvent(UI_EVENTS.OPEN_QUICK_ADD), 40);
-      },
-    },
-    {
       id: 'act-full-input',
       section: 'Aksi cepat',
-      title: 'Catat Lengkap & Scan Struk OCR',
-      description: 'Split transaksi, kamera struk, QRIS, dan lampiran WebP',
-      keywords: ['scan', 'ocr', 'struk', 'qris', 'split', 'kamera'],
-      icon: ReceiptText,
+      title: 'Catat Transaksi & Scan Struk',
+      description: 'Form transaksi lengkap, kalkulator cepat, split, kamera struk & OCR QRIS',
+      keywords: ['tambah', 'catat', 'baru', 'scan', 'ocr', 'struk', 'qris', 'split', 'kamera', 'kalkulator'],
+      icon: CirclePlus,
       run: () => {
         closePalette();
         navigate('/input');
