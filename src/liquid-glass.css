@@ -1,20 +1,147 @@
-/* Lar Finance V3: Liquid Glass system */
+/* Lar Finance V4: Liquid Glass system */
 :root {
-  --lf-glass: rgba(255,255,255,.62);
-  --lf-glass-strong: rgba(255,255,255,.78);
-  --lf-border: rgba(255,255,255,.68);
+  --lf-glass: rgba(255,255,255,.64);
+  --lf-glass-strong: rgba(255,255,255,.80);
+  --lf-border: rgba(255,255,255,.70);
   --lf-shadow: 0 18px 60px rgba(15,23,42,.08);
   --lf-text: #172033;
-  --lf-muted: #758195;
+  --lf-muted: #64748b;
+
+  --lf-orb-a: rgba(56,189,248,.14);
+  --lf-orb-b: rgba(100,116,139,.13);
+  --lf-orb-c: rgba(16,185,129,.08);
+  --lf-blob-before: rgba(148,163,184,.28);
+  --lf-blob-after: rgba(125,211,252,.26);
+  --lf-focus-ring: #0f172a;
+  --lf-bg-grad: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 48%, #eef2f7 100%);
+
+  --lf-row-py: 0.625rem;
+  --lf-card-pad: 1.5rem;
 }
 
 html.dark {
-  --lf-glass: rgba(15,23,42,.58);
-  --lf-glass-strong: rgba(15,23,42,.76);
+  --lf-glass: rgba(15,23,42,.62);
+  --lf-glass-strong: rgba(15,23,42,.80);
   --lf-border: rgba(255,255,255,.10);
-  --lf-shadow: 0 22px 70px rgba(0,0,0,.28);
+  --lf-shadow: 0 22px 70px rgba(0,0,0,.32);
   --lf-text: #eef2f7;
-  --lf-muted: #8d99aa;
+  --lf-muted: #94a3b8;
+
+  --lf-orb-a: rgba(56,189,248,.09);
+  --lf-orb-b: rgba(71,85,105,.16);
+  --lf-orb-c: rgba(16,185,129,.06);
+  --lf-blob-before: rgba(30,41,59,.35);
+  --lf-blob-after: rgba(14,165,233,.12);
+  --lf-focus-ring: #38bdf8;
+  --lf-bg-grad: linear-gradient(180deg, #070b14 0%, #0b1220 52%, #090f1b 100%);
+}
+
+/* Accent preset: Forest Mint */
+html[data-accent="emerald"] {
+  --lf-orb-a: rgba(16,185,129,.14);
+  --lf-orb-b: rgba(20,184,166,.12);
+  --lf-orb-c: rgba(52,211,153,.09);
+  --lf-blob-before: rgba(110,231,183,.28);
+  --lf-blob-after: rgba(94,234,212,.22);
+  --lf-focus-ring: #059669;
+  --lf-bg-grad: linear-gradient(180deg, #f4fbf8 0%, #edf6f3 50%, #e9f2ef 100%);
+}
+html.dark[data-accent="emerald"] {
+  --lf-orb-a: rgba(16,185,129,.12);
+  --lf-orb-b: rgba(13,148,136,.09);
+  --lf-orb-c: rgba(5,150,105,.07);
+  --lf-blob-before: rgba(6,95,70,.24);
+  --lf-blob-after: rgba(15,118,110,.18);
+  --lf-focus-ring: #34d399;
+  --lf-bg-grad: linear-gradient(180deg, #050d0b 0%, #081512 52%, #06110e 100%);
+}
+
+/* Accent preset: Warm Linen */
+html[data-accent="amber"] {
+  --lf-orb-a: rgba(217,119,6,.12);
+  --lf-orb-b: rgba(180,83,9,.08);
+  --lf-orb-c: rgba(251,191,36,.10);
+  --lf-blob-before: rgba(253,230,138,.30);
+  --lf-blob-after: rgba(254,215,170,.26);
+  --lf-focus-ring: #b45309;
+  --lf-bg-grad: linear-gradient(180deg, #fcfaf6 0%, #f5f1ea 50%, #f2ede5 100%);
+}
+html.dark[data-accent="amber"] {
+  --lf-orb-a: rgba(217,119,6,.10);
+  --lf-orb-b: rgba(120,53,15,.11);
+  --lf-orb-c: rgba(146,64,14,.06);
+  --lf-blob-before: rgba(120,53,15,.20);
+  --lf-blob-after: rgba(146,64,14,.16);
+  --lf-focus-ring: #f59e0b;
+  --lf-bg-grad: linear-gradient(180deg, #0d0a07 0%, #15100c 52%, #100c09 100%);
+}
+
+/* Accent preset: Terracotta Rose */
+html[data-accent="rose"] {
+  --lf-orb-a: rgba(225,29,72,.10);
+  --lf-orb-b: rgba(234,88,12,.08);
+  --lf-orb-c: rgba(251,113,133,.09);
+  --lf-blob-before: rgba(254,205,211,.32);
+  --lf-blob-after: rgba(254,215,170,.24);
+  --lf-focus-ring: #be123c;
+  --lf-bg-grad: linear-gradient(180deg, #fdf8f8 0%, #f7eff0 50%, #f3eaec 100%);
+}
+html.dark[data-accent="rose"] {
+  --lf-orb-a: rgba(225,29,72,.09);
+  --lf-orb-b: rgba(159,18,57,.10);
+  --lf-orb-c: rgba(190,18,60,.06);
+  --lf-blob-before: rgba(136,19,55,.20);
+  --lf-blob-after: rgba(154,52,18,.15);
+  --lf-focus-ring: #fb7185;
+  --lf-bg-grad: linear-gradient(180deg, #0e080a 0%, #160c10 52%, #11090c 100%);
+}
+
+/* Accent preset: AMOLED Black (light = clean monochrome; dark = true #000000 OLED) */
+html[data-accent="amoled"] {
+  --lf-orb-a: rgba(100,116,139,.07);
+  --lf-orb-b: rgba(148,163,184,.08);
+  --lf-orb-c: rgba(71,85,105,.05);
+  --lf-blob-before: rgba(203,213,225,.24);
+  --lf-blob-after: rgba(226,232,240,.22);
+  --lf-focus-ring: #0f172a;
+  --lf-bg-grad: linear-gradient(180deg, #fafafa 0%, #f4f4f5 52%, #efefef 100%);
+}
+html.dark[data-accent="amoled"],
+html.dark[data-accent="amoled"] body {
+  background: #000000 !important;
+  --lf-glass: rgba(14,17,23,.82);
+  --lf-glass-strong: rgba(18,22,30,.92);
+  --lf-border: rgba(255,255,255,.09);
+  --lf-shadow: 0 20px 60px rgba(0,0,0,.65);
+  --lf-orb-a: transparent;
+  --lf-orb-b: transparent;
+  --lf-orb-c: transparent;
+  --lf-blob-before: transparent;
+  --lf-blob-after: transparent;
+  --lf-focus-ring: #e2e8f0;
+  --lf-bg-grad: linear-gradient(180deg, #000000 0%, #000000 100%);
+}
+html.dark[data-accent="amoled"] .liquid-app::before,
+html.dark[data-accent="amoled"] .liquid-app::after {
+  opacity: 0 !important;
+  display: none !important;
+}
+html.dark[data-accent="amoled"] .liquid-nav {
+  background: rgba(12,15,21,.88) !important;
+  border-color: rgba(255,255,255,.09) !important;
+}
+
+/* Density: Compact mode keeps 44px touch targets while tightening list rhythm */
+html[data-density="compact"] {
+  --lf-row-py: 0.375rem;
+  --lf-card-pad: 1.05rem;
+}
+html[data-density="compact"] .lf-tx-row {
+  padding-top: var(--lf-row-py) !important;
+  padding-bottom: var(--lf-row-py) !important;
+}
+html[data-density="compact"] .lf-density-card {
+  padding: var(--lf-card-pad) !important;
 }
 
 .liquid-app {
@@ -22,18 +149,10 @@ html.dark {
   position: relative;
   isolation: isolate;
   background:
-    radial-gradient(circle at 12% 8%, rgba(129,140,248,.18), transparent 30rem),
-    radial-gradient(circle at 88% 16%, rgba(56,189,248,.14), transparent 28rem),
-    radial-gradient(circle at 55% 82%, rgba(16,185,129,.09), transparent 30rem),
-    linear-gradient(180deg, #f8fafc 0%, #f1f5f9 48%, #eef2f7 100%);
-}
-
-.dark .liquid-app {
-  background:
-    radial-gradient(circle at 12% 8%, rgba(99,102,241,.14), transparent 30rem),
-    radial-gradient(circle at 88% 16%, rgba(14,165,233,.10), transparent 28rem),
-    radial-gradient(circle at 55% 82%, rgba(16,185,129,.07), transparent 30rem),
-    linear-gradient(180deg, #070b14 0%, #0b1220 52%, #090f1b 100%);
+    radial-gradient(circle at 12% 8%, var(--lf-orb-a), transparent 30rem),
+    radial-gradient(circle at 88% 16%, var(--lf-orb-b), transparent 28rem),
+    radial-gradient(circle at 55% 82%, var(--lf-orb-c), transparent 30rem),
+    var(--lf-bg-grad);
 }
 
 .liquid-app::before,
@@ -52,17 +171,14 @@ html.dark {
 .liquid-app::before {
   top: 10%;
   left: -8rem;
-  background: rgba(165,180,252,.35);
+  background: var(--lf-blob-before);
 }
 
 .liquid-app::after {
   right: -10rem;
   bottom: 10%;
-  background: rgba(125,211,252,.30);
+  background: var(--lf-blob-after);
 }
-
-.dark .liquid-app::before { background: rgba(79,70,229,.20); }
-.dark .liquid-app::after { background: rgba(14,165,233,.14); }
 
 .liquid-app .font-black { font-weight: 700 !important; }
 .liquid-app .font-extrabold { font-weight: 700 !important; }
@@ -106,7 +222,7 @@ html.dark {
 
 .dark .liquid-app main .bg-slate-950,
 .dark .liquid-app main .bg-\[\#0B1220\] {
-  background: linear-gradient(145deg, rgba(7,11,20,.88), rgba(15,23,42,.70)) !important;
+  background: linear-gradient(145deg, rgba(7,11,20,.90), rgba(15,23,42,.78)) !important;
   border-color: rgba(255,255,255,.08);
 }
 
@@ -131,7 +247,7 @@ html.dark {
 .liquid-app button:focus-visible,
 .liquid-app a:focus-visible,
 .liquid-app select:focus-visible {
-  outline: 2px solid #6366f1 !important;
+  outline: 2px solid var(--lf-focus-ring) !important;
   outline-offset: 2px;
 }
 
@@ -139,7 +255,7 @@ html.dark {
 .liquid-app select:not(.border-0),
 .liquid-app textarea:not(.border-0) {
   background-color: rgba(255,255,255,.92) !important;
-  border: 1px solid rgba(100,116,139,.40) !important;
+  border: 1px solid rgba(100,116,139,.38) !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.80);
   transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease;
 }
@@ -148,8 +264,8 @@ html.dark {
 .liquid-app select:not(.border-0):focus,
 .liquid-app textarea:not(.border-0):focus {
   background-color: #ffffff !important;
-  border-color: #6366f1 !important;
-  box-shadow: 0 0 0 3px rgba(99,102,241,.18), inset 0 1px 0 rgba(255,255,255,.90);
+  border-color: var(--lf-focus-ring) !important;
+  box-shadow: 0 0 0 3px rgba(15,23,42,.12), inset 0 1px 0 rgba(255,255,255,.90);
 }
 
 .dark .liquid-app input:not(.lf-amount-input):not(.border-0),
@@ -164,11 +280,11 @@ html.dark {
 .dark .liquid-app select:not(.border-0):focus,
 .dark .liquid-app textarea:not(.border-0):focus {
   background-color: rgba(30,41,59,.88) !important;
-  border-color: #818cf8 !important;
-  box-shadow: 0 0 0 3px rgba(129,140,248,.22), inset 0 1px 0 rgba(255,255,255,.06);
+  border-color: var(--lf-focus-ring) !important;
+  box-shadow: 0 0 0 3px rgba(148,163,184,.18), inset 0 1px 0 rgba(255,255,255,.06);
 }
 
-.liquid-app main .bg-emerald-50 { background-color: rgba(236,253,245,.70) !important; }
+.liquid-app main .bg-emerald-50 { background-color: rgba(236,253,245,.72) !important; }
 .liquid-app main .bg-rose-50 { background-color: rgba(255,241,242,.72) !important; }
 .liquid-app main .bg-indigo-50,
 .liquid-app main .bg-indigo-50\/70,
@@ -179,7 +295,7 @@ html.dark {
 .dark .liquid-app main .bg-rose-50 { background-color: rgba(136,19,55,.18) !important; }
 .dark .liquid-app main .bg-indigo-50,
 .dark .liquid-app main .bg-indigo-50\/70,
-.dark .liquid-app main .bg-\[\#EEF2FF\] { background-color: rgba(49,46,129,.20) !important; }
+.dark .liquid-app main .bg-\[\#EEF2FF\] { background-color: rgba(30,41,59,.40) !important; }
 .dark .liquid-app main .bg-amber-50 { background-color: rgba(120,53,15,.18) !important; }
 
 .liquid-app main section[class*='rounded-[2rem]'],
@@ -200,25 +316,25 @@ html.dark {
 }
 
 .liquid-nav {
-  background: rgba(255,255,255,.58);
-  border: 1px solid rgba(255,255,255,.74);
-  box-shadow: 0 18px 54px rgba(15,23,42,.10), inset 0 1px 0 rgba(255,255,255,.78);
-  backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  background: rgba(255,255,255,.62);
+  border: 1px solid rgba(255,255,255,.76);
+  box-shadow: 0 18px 54px rgba(15,23,42,.09), inset 0 1px 0 rgba(255,255,255,.80);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
 }
 
 .dark .liquid-nav {
-  background: rgba(15,23,42,.58);
+  background: rgba(15,23,42,.64);
   border-color: rgba(255,255,255,.10);
-  box-shadow: 0 22px 60px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.06);
+  box-shadow: 0 22px 60px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
 }
 
 .liquid-nav-pill {
-  background: rgba(255,255,255,.62);
-  border: 1px solid rgba(255,255,255,.72);
+  background: rgba(255,255,255,.66);
+  border: 1px solid rgba(255,255,255,.74);
   box-shadow: 0 8px 24px rgba(15,23,42,.06), inset 0 1px 0 rgba(255,255,255,.76);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
 }
 
 .dark .liquid-nav-pill {
@@ -233,11 +349,62 @@ html.dark {
 }
 
 .dark .liquid-primary {
-  background: linear-gradient(145deg, rgba(255,255,255,.16), rgba(255,255,255,.08));
-  border: 1px solid rgba(255,255,255,.10);
+  background: linear-gradient(145deg, rgba(255,255,255,.18), rgba(255,255,255,.09));
+  border: 1px solid rgba(255,255,255,.12);
+}
+
+/* Performance mode: disable heavy blur & ambient blobs for smooth 60fps on mid-range mobile */
+html.lf-reduced-blur .liquid-app::before,
+html.lf-reduced-blur .liquid-app::after {
+  display: none !important;
+}
+html.lf-reduced-blur .liquid-nav,
+html.lf-reduced-blur .liquid-nav-pill,
+html.lf-reduced-blur .liquid-app main .bg-white,
+html.lf-reduced-blur .liquid-app main .bg-white\/60 {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: rgba(255,255,255,.94) !important;
+}
+html.dark.lf-reduced-blur .liquid-nav,
+html.dark.lf-reduced-blur .liquid-nav-pill,
+html.dark.lf-reduced-blur .liquid-app main .bg-white,
+html.dark.lf-reduced-blur .liquid-app main .bg-white\/60 {
+  background-color: rgba(15,23,42,.94) !important;
+}
+html.dark[data-accent="amoled"].lf-reduced-blur .liquid-nav,
+html.dark[data-accent="amoled"].lf-reduced-blur .liquid-nav-pill,
+html.dark[data-accent="amoled"].lf-reduced-blur .liquid-app main .bg-white,
+html.dark[data-accent="amoled"].lf-reduced-blur .liquid-app main .bg-white\/60 {
+  background-color: #0d1016 !important;
+}
+
+/* Feature 7: Frosted glass shimmer skeletons */
+@keyframes lf-shimmer-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.lf-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.lf-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.42) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: lf-shimmer-sweep 1.5s ease-in-out infinite;
+}
+.dark .lf-shimmer::after {
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.09) 50%, transparent 100%);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .lf-shimmer::after {
+    animation: none !important;
+    display: none !important;
+  }
   .liquid-app *,
   .liquid-app *::before,
   .liquid-app *::after {
@@ -256,7 +423,6 @@ html.dark {
     filter: blur(68px);
   }
 }
-
 
 /* Mobile polish pass: safe areas, iOS form zoom, overflow and bottom sheets. */
 .liquid-app {
@@ -300,6 +466,11 @@ html.dark {
     backdrop-filter: blur(24px) saturate(180%) !important;
     -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.14) inset !important;
+  }
+
+  html.lf-reduced-blur .lf-mobile-nav {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .lf-mobile-theme {
@@ -351,7 +522,7 @@ html.dark {
 }
 
 .lf-file-trigger:has(.lf-file-overlay-input:focus-visible) {
-  outline: 2px solid #6366f1 !important;
+  outline: 2px solid var(--lf-focus-ring) !important;
   outline-offset: 2px;
 }
 

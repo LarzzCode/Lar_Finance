@@ -44,6 +44,20 @@ import {
   saveQuickPresets,
   shouldShowDailyReminder,
 } from '../src/lib/habitsAndPresetsV39.js';
+import {
+  buildSevenDaySpendingSeries,
+  buildTopExpenseCategories,
+  COMMAND_ROUTES,
+  computeWalletAllocations,
+  DEFAULT_DASHBOARD_WIDGETS,
+  evaluateAmountExpression,
+  filterCommandItems,
+  moveDashboardWidget,
+  resolveEffectiveDark,
+  resolveWalletVisual,
+  sanitizeAppearanceSettings,
+  sanitizeDashboardLayout,
+} from '../src/lib/uiEnhancementsV40.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -766,5 +780,134 @@ describe('Quick Presets & Daily Logging Streak/Reminder (habitsAndPresetsV39)', 
     clearLocalHabitCaches('u-99');
     assert.equal(store.has('lar-finance-quick-presets:u-99'), false);
     assert.equal(store.has('lar-finance-daily-reminder:u-99'), false);
+  });
+});
+
+describe('UI Enhancements V4.0 (uiEnhancementsV40)', () => {
+  it('safely evaluates arithmetic expressions, thousand separators, k/rb shorthand, and rejects invalid/unsafe formulas', () => {
+    assert.deepEqual(evaluateAmountExpression(''), { valid: false, value: 0, isExpression: false, error: '' });
+    assert.deepEqual(evaluateAmountExpression('15000'), { valid: true, value: 15000, isExpression: false, error: '' });
+    assert.deepEqual(evaluateAmountExpression('15.000'), { valid: true, value: 15000, isExpression: false, error: '' });
+    assert.deepEqual(evaluateAmountExpression('15.000 + 7.500'), { valid: true, value: 22500, isExpression: true, error: '' });
+    assert.deepEqual(evaluateAmountExpression('25k * 2'), { valid: true, value: 50000, isExpression: true, error: '' });
+    assert.deepEqual(evaluateAmountExpression('1,5k + 500'), { valid: true, value: 2000, isExpression: true, error: '' });
+    assert.deepEqual(evaluateAmountExpression('12rb'), { valid: true, value: 12000, isExpression: true, error: '' });
+    assert.deepEqual(evaluateAmountExpression('10000 + 5000 * 2'), { valid: true, value: 20000, isExpression: true, error: '' });
+    assert.deepEqual(evaluateAmountExpression('(10k + 5k) × 2'), { valid: true, value: 30000, isExpression: true, error: '' });
+    assert.deepEqual(evaluateAmountExpression('100000 ÷ 4'), { valid: true, value: 25000, isExpression: true, error: '' });
+
+    assert.equal(evaluateAmountExpression('10000 / 0').valid, false);
+    assert.equal(evaluateAmountExpression('5000 - 12000').valid, false);
+    assert.equal(evaluateAmountExpression('alert(1)').valid, false);
+    assert.equal(evaluateAmountExpression('10000 +').valid, false);
+    assert.equal(evaluateAmountExpression('(10k + 5k').valid, false);
+  });
+
+  it('sanitizes appearance settings and resolves system/light/dark modes correctly', () => {
+    const clean = sanitizeAppearanceSettings({
+      mode: 'invalid',
+      accent: 'neon-purple',
+      density: 'huge',
+      reducedBlur: 1,
+    });
+    assert.deepEqual(clean, {
+      mode: 'system',
+      accent: 'slate',
+      density: 'comfortable',
+      reducedBlur: true,
+    });
+
+    const amoled = sanitizeAppearanceSettings({ mode: 'dark', accent: 'amoled', density: 'compact', reducedBlur: false });
+    assert.deepEqual(amoled, { mode: 'dark', accent: 'amoled', density: 'compact', reducedBlur: false });
+
+    assert.equal(resolveEffectiveDark('dark', false), true);
+    assert.equal(resolveEffectiveDark('light', true), false);
+    assert.equal(resolveEffectiveDark('system', true), true);
+    assert.equal(resolveEffectiveDark('system', false), false);
+  });
+
+  it('preserves user dashboard layout order, restores missing widgets, and handles boundary moves', () => {
+    const partial = sanitizeDashboardLayout([
+      { id: 'recentTransactions', visible: false },
+      { id: 'unknownWidget', visible: true },
+      { id: 'quickPresets', visible: true },
+    ]);
+    assert.equal(partial.length, DEFAULT_DASHBOARD_WIDGETS.length);
+    assert.equal(partial[0].id, 'recentTransactions');
+    assert.equal(partial[0].visible, false);
+    assert.equal(partial[1].id, 'quickPresets');
+    assert.ok(partial.some((w) => w.id === 'miniAnalytics' && w.visible === true));
+
+    const movedUpBoundary = moveDashboardWidget(partial, 'recentTransactions', 'up');
+    assert.equal(movedUpBoundary[0].id, 'recentTransactions');
+
+    const movedDown = moveDashboardWidget(partial, 'recentTransactions', 'down');
+    assert.equal(movedDown[0].id, 'quickPresets');
+    assert.equal(movedDown[1].id, 'recentTransactions');
+  });
+
+  it('aggregates 7-day spending series and top expense categories with Others rollup', () => {
+    const refDate = new Date('2026-12-25T10:00:00');
+    const txList = [
+      { category_id: 1, amount: 50000, transaction_date: '2026-12-25', categories: { name: 'Makan', type: 'expense', icon: 'utensils' } },
+      { category_id: 1, amount: 25000, transaction_date: '2026-12-23', categories: { name: 'Makan', type: 'expense', icon: 'utensils' } },
+      { category_id: 2, amount: 40000, transaction_date: '2026-12-20', categories: { name: 'Bensin', type: 'expense', icon: 'fuel' } },
+      { category_id: 3, amount: 20000, transaction_date: '2026-12-19', categories: { name: 'Kopi', type: 'expense', icon: 'coffee' } },
+      { category_id: 4, amount: 15000, transaction_date: '2026-12-10', categories: { name: 'Parkir', type: 'expense', icon: 'car' } },
+      { category_id: 5, amount: 5000, transaction_date: '2026-12-10', categories: { name: 'Donasi', type: 'expense', icon: 'heart' } },
+      { category_id: 9, amount: 500000, transaction_date: '2026-12-25', categories: { name: 'Gaji', type: 'income', icon: 'wallet' } },
+    ];
+
+    const series = buildSevenDaySpendingSeries(txList, refDate);
+    assert.equal(series.length, 7);
+    assert.equal(series[0].date, '2026-12-19');
+    assert.equal(series[0].expense, 20000);
+    assert.equal(series[6].date, '2026-12-25');
+    assert.equal(series[6].expense, 50000);
+    assert.equal(series[6].income, 500000);
+
+    const topCats = buildTopExpenseCategories(txList, 3);
+    assert.equal(topCats.total, 155000);
+    assert.equal(topCats.items.length, 4);
+    assert.equal(topCats.items[0].name, 'Makan');
+    assert.equal(topCats.items[0].amount, 75000);
+    assert.equal(topCats.items[3].id, '__others__');
+    assert.equal(topCats.items[3].amount, 20000);
+  });
+
+  it('auto-detects wallet brand finishes, respects custom overrides, and calculates positive/deficit allocations', () => {
+    assert.equal(resolveWalletVisual('BCA Utama').id, 'ocean');
+    assert.equal(resolveWalletVisual('BCA Utama').badge, 'BANK');
+    assert.equal(resolveWalletVisual('GoPay').badge, 'E-WALLET');
+    assert.equal(resolveWalletVisual('Tunai Dompet').badge, 'TUNAI');
+    assert.equal(resolveWalletVisual('BCA Utama', 'forest').id, 'forest');
+    assert.equal(resolveWalletVisual('BCA Utama', 'forest').isCustom, true);
+
+    const allocation = computeWalletAllocations([
+      { id: '1', name: 'BCA', current_balance: 750000 },
+      { id: '2', name: 'GoPay', current_balance: 250000 },
+      { id: '3', name: 'Kartu Kredit', current_balance: -100000 },
+    ], {});
+
+    assert.equal(allocation.positiveTotal, 1000000);
+    assert.equal(allocation.deficitTotal, -100000);
+    assert.equal(allocation.segments.length, 2);
+    assert.equal(allocation.segments[0].name, 'BCA');
+    assert.equal(allocation.segments[0].percent, 75);
+    assert.equal(allocation.segments[1].percent, 25);
+  });
+
+  it('ranks Command Palette items accurately with Indonesian keyword matching', () => {
+    const budgetHits = filterCommandItems(COMMAND_ROUTES, 'budget');
+    assert.equal(budgetHits[0].path, '/budget');
+
+    const amoledHits = filterCommandItems(COMMAND_ROUTES, 'amoled');
+    assert.equal(amoledHits[0].path, '/profile');
+
+    const hutangHits = filterCommandItems(COMMAND_ROUTES, 'hutang');
+    assert.equal(hutangHits[0].path, '/debts');
+
+    const emptyHits = filterCommandItems(COMMAND_ROUTES, '');
+    assert.equal(emptyHits.length, COMMAND_ROUTES.length);
   });
 });

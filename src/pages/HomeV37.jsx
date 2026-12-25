@@ -5,6 +5,8 @@ import { id } from 'date-fns/locale';
 import {
   ArrowDownRight,
   ArrowRightLeft,
+  ArrowUp,
+  ArrowDown,
   ArrowUpRight,
   BarChart3,
   ChevronLeft,
@@ -15,15 +17,20 @@ import {
   Moon,
   PiggyBank,
   ReceiptText,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
   Sun,
   Target,
   WalletCards,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import {
+  calculateWalletBalances,
   compareTransactionsChronologically,
   currentMonthRange,
   extractReceiptRef,
@@ -34,9 +41,23 @@ import {
 } from '../lib/financeDataV35';
 import { buildFinancialForecast } from '../lib/forecastingV33';
 import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
+import {
+  dispatchUiEvent,
+  loadDashboardLayout,
+  moveDashboardWidget,
+  resetDashboardLayout,
+  saveDashboardLayout,
+  UI_EVENTS,
+} from '../lib/uiEnhancementsV40';
+import AnimatedNumberV40 from '../components/AnimatedNumberV40';
+import CategoryIcon from '../components/CategoryIcon';
+import DashboardMiniAnalyticsV40 from '../components/DashboardMiniAnalyticsV40';
 import ForecastSnapshotV33 from '../components/ForecastSnapshotV33';
+import { DashboardSkeletonV40, GlassSkeletonBlock } from '../components/GlassSkeletonV40';
+import NativeModalDialog from '../components/NativeModalDialog';
 import QuickPresetsPanelV39 from '../components/QuickPresetsPanelV39';
 import DailyHabitCardV39 from '../components/DailyHabitCardV39';
+import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 
 const percentChange = (current, previous) => {
   if (previous <= 0) return current > 0 ? 100 : 0;
@@ -51,6 +72,7 @@ export default function HomeV37() {
   const [allTx, setAllTx] = useState([]);
   const [walletsList, setWalletsList] = useState([]);
   const [categoriesList, setCategoriesList] = useState([]);
+  const [rulesList, setRulesList] = useState([]);
   const [presets, setPresets] = useState(() => loadQuickPresets(user));
   const [budgets, setBudgets] = useState([]);
   const [walletCount, setWalletCount] = useState(0);
@@ -58,6 +80,16 @@ export default function HomeV37() {
   const [loading, setLoading] = useState(true);
   const [summaryMode, setSummaryMode] = useState('lifetime');
   const [selectedMonthDate, setSelectedMonthDate] = useState(new Date());
+
+  const [widgetLayout, setWidgetLayout] = useState(() => loadDashboardLayout(user?.id));
+  const [layoutModalOpen, setLayoutModalOpen] = useState(false);
+
+  const [editingTx, setEditingTx] = useState(null);
+  const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
+
+  useEffect(() => {
+    setWidgetLayout(loadDashboardLayout(user?.id));
+  }, [user?.id]);
 
   useEffect(() => {
     const syncPresets = () => setPresets(loadQuickPresets(user));
@@ -84,12 +116,13 @@ export default function HomeV37() {
       recurringRes,
       sinkingRes,
       goalRes,
+      ruleRes,
     ] = await Promise.all([
       supabase.from('profiles').select('full_name, avatar_url').eq('id', userId).single(),
       fetchAllUserRows(() =>
         supabase
           .from('transactions')
-          .select('id, amount, category_id, wallet_id, transaction_date, description, created_at, tags, categories(name, type), wallets(name)')
+          .select('id, amount, category_id, wallet_id, payment_method, split_group_id, transaction_date, description, created_at, tags, categories(name, type, icon), wallets(name)')
           .eq('user_id', userId)
           .order('transaction_date', { ascending: false })
           .order('created_at', { ascending: false })
@@ -105,19 +138,24 @@ export default function HomeV37() {
       supabase.from('recurring_transactions').select('id, name, type, amount, day_of_month, category_id, is_active, last_posted_month').eq('user_id', userId),
       supabase.from('sinking_fund_contributions').select('amount').eq('user_id', userId),
       supabase.from('goals').select('current_amount').eq('user_id', userId),
+      supabase.from('category_rules').select('*').eq('user_id', userId).eq('is_active', true).order('priority'),
     ]);
 
     if (profileRes.data) setProfile(profileRes.data);
 
     const transactions = [...(txRes.data || [])].sort(compareTransactionsChronologically);
-    const wallets = walletRes.data || [];
+    const rawWallets = walletRes.data || [];
+    const transfers = transferRes.data || [];
+    const adjustments = adjustmentRes.data || [];
+    const enrichedWallets = calculateWalletBalances(rawWallets, transactions, transfers, adjustments);
     const userBudgets = budgetRes.data || [];
 
     setAllTx(transactions);
-    setWalletsList(wallets);
+    setWalletsList(enrichedWallets);
     setCategoriesList(categoryRes.data || []);
+    setRulesList(ruleRes.data || []);
     setBudgets(userBudgets);
-    setWalletCount(wallets.length);
+    setWalletCount(rawWallets.length);
 
     const hasForecastError = [txRes, walletRes, transferRes, adjustmentRes, budgetRes, subRes, recurringRes].some((r) => r.error);
     if (!hasForecastError) {
@@ -125,9 +163,9 @@ export default function HomeV37() {
       const goalSum = (goalRes.data || []).reduce((sum, item) => sum + Number(item.current_amount || 0), 0);
       setForecastData(buildFinancialForecast({
         transactions,
-        wallets,
-        transfers: transferRes.data || [],
-        adjustments: adjustmentRes.data || [],
+        wallets: rawWallets,
+        transfers,
+        adjustments,
         budgets: userBudgets,
         subscriptions: subRes.data || [],
         recurring: recurringRes.data || [],
@@ -142,12 +180,41 @@ export default function HomeV37() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    const refresh = () => load({ silent: true });
+    window.addEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+    return () => window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+  }, [load]);
+
+  const openReceiptViewer = async (event, tx) => {
+    event.stopPropagation();
+    const ref = extractReceiptRef(tx?.tags);
+    if (!ref) return;
+    const { resolveReceiptAttachmentUrl } = await import('../lib/receiptScannerV38');
+    const url = await resolveReceiptAttachmentUrl(ref, supabase);
+    if (!url) {
+      toast.error('Lampiran struk tersimpan lokal di perangkat lain atau sudah dihapus');
+      return;
+    }
+    setReceiptViewer({
+      open: true,
+      url,
+      title: tx.description || tx.categories?.name || 'Bukti transaksi',
+    });
+  };
+
   const recent = useMemo(() => allTx.slice(0, 5), [allTx]);
 
   const monthTx = useMemo(() => {
     const { start, end } = currentMonthRange();
     return allTx.filter((tx) => tx.transaction_date >= start && tx.transaction_date <= end);
   }, [allTx]);
+
+  const selectedMonthKey = format(selectedMonthDate, 'yyyy-MM');
+  const selectedMonthTx = useMemo(
+    () => allTx.filter((tx) => tx.transaction_date && tx.transaction_date.startsWith(selectedMonthKey)),
+    [allTx, selectedMonthKey]
+  );
 
   const lifetime = useMemo(() => allTx.reduce((acc, tx) => {
     const amount = Number(tx.amount || 0);
@@ -156,26 +223,18 @@ export default function HomeV37() {
     return acc;
   }, { income: 0, expense: 0 }), [allTx]);
 
-  const monthly = useMemo(() => {
-    const monthKey = format(selectedMonthDate, 'yyyy-MM');
-    let income = 0;
-    let expense = 0;
-
-    allTx.forEach((tx) => {
-      if (tx.transaction_date && tx.transaction_date.startsWith(monthKey)) {
-        const amount = Number(tx.amount || 0);
-        if (tx.categories?.type === 'income') income += amount;
-        else expense += amount;
-      }
-    });
-
-    return { income, expense, net: income - expense };
-  }, [allTx, selectedMonthDate]);
+  const monthly = useMemo(() => selectedMonthTx.reduce((acc, tx) => {
+    const amount = Number(tx.amount || 0);
+    if (tx.categories?.type === 'income') acc.income += amount;
+    else acc.expense += amount;
+    return acc;
+  }, { income: 0, expense: 0 }), [selectedMonthTx]);
 
   const isMonthly = summaryMode === 'monthly';
   const currentSummary = isMonthly ? monthly : lifetime;
   const currentNet = currentSummary.income - currentSummary.expense;
   const monthName = format(selectedMonthDate, 'MMMM yyyy', { locale: id });
+  const scopeTransactions = isMonthly ? selectedMonthTx : allTx;
 
   const week = useMemo(() => {
     const now = new Date();
@@ -197,20 +256,248 @@ export default function HomeV37() {
   }, [allTx]);
 
   const budgetState = useMemo(() => budgets.map((budget) => {
-    const targetTx = isMonthly
-      ? allTx.filter((tx) => tx.transaction_date && tx.transaction_date.startsWith(format(selectedMonthDate, 'yyyy-MM')))
-      : monthTx;
+    const targetTx = isMonthly ? selectedMonthTx : monthTx;
     const spent = targetTx
       .filter((tx) => tx.categories?.type === 'expense' && String(tx.category_id) === String(budget.category_id))
       .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
     const amount = Number(budget.amount || 0);
     return { ...budget, spent, percent: amount > 0 ? (spent / amount) * 100 : 0 };
-  }).sort((a, b) => b.percent - a.percent), [budgets, monthTx, allTx, isMonthly, selectedMonthDate]);
+  }).sort((a, b) => b.percent - a.percent), [budgets, monthTx, selectedMonthTx, isMonthly]);
 
   const alertBudget = budgetState.find((item) => item.percent >= 70);
   const expenseDelta = percentChange(week.current.expense, week.previous.expense);
   const firstName = profile.full_name?.trim().split(' ')[0] || 'Boss';
-  const display = (value) => (loading ? '…' : rupiah(value));
+
+  const handleToggleWidget = (widgetId) => {
+    setWidgetLayout((current) => {
+      const next = current.map((item) =>
+        item.id === widgetId ? { ...item, visible: !item.visible } : item
+      );
+      return saveDashboardLayout(userId, next);
+    });
+  };
+
+  const handleMoveWidget = (widgetId, direction) => {
+    setWidgetLayout((current) => saveDashboardLayout(userId, moveDashboardWidget(current, widgetId, direction)));
+  };
+
+  const handleResetLayout = () => {
+    setWidgetLayout(resetDashboardLayout(userId));
+    toast.success('Urutan widget dikembalikan ke default');
+  };
+
+  const renderWidget = (widgetId) => {
+    switch (widgetId) {
+      case 'forecast':
+        return loading
+          ? <div key={widgetId} className="mb-5"><DashboardSkeletonV40 /></div>
+          : <ForecastSnapshotV33 key={widgetId} preloadedForecast={forecastData} loading={loading} />;
+      case 'miniAnalytics':
+        return loading ? null : (
+          <DashboardMiniAnalyticsV40
+            key={widgetId}
+            transactions={allTx}
+            scopeTransactions={scopeTransactions}
+            scopeLabel={isMonthly ? monthName : 'Semua waktu'}
+            loading={loading}
+          />
+        );
+      case 'quickPresets':
+        return (
+          <QuickPresetsPanelV39
+            key={widgetId}
+            variant="home"
+            user={user}
+            wallets={walletsList}
+            categories={categoriesList}
+            presets={presets}
+            onPresetsChange={setPresets}
+            onTransactionLogged={() => load({ silent: true })}
+            loadingData={loading}
+          />
+        );
+      case 'dailyHabit':
+        return <DailyHabitCardV39 key={widgetId} user={user} transactions={allTx} loading={loading} />;
+      case 'weeklyAndBudget':
+        return (
+          <section key={widgetId} className="grid md:grid-cols-2 gap-5 mb-5">
+            <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6 lf-density-card">
+              <div className="flex items-center justify-between mb-5">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Weekly comparison</p>
+                  <h2 className="text-xl font-semibold mt-1">Minggu ini vs minggu lalu</h2>
+                </div>
+                {expenseDelta <= 0
+                  ? <ArrowDownRight className="text-emerald-600 dark:text-emerald-400" size={20} aria-hidden="true" />
+                  : <ArrowUpRight className="text-rose-500" size={20} aria-hidden="true" />}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Minggu ini</p>
+                  <p className="lf-money text-lg font-semibold mt-1">{rupiah(week.current.expense)}</p>
+                </div>
+                <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Minggu lalu</p>
+                  <p className="lf-money text-lg font-semibold mt-1">{rupiah(week.previous.expense)}</p>
+                </div>
+              </div>
+              <p className={`text-sm mt-4 ${expenseDelta <= 0 ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                {Math.abs(Math.round(expenseDelta))}% {expenseDelta <= 0 ? 'lebih hemat' : 'lebih tinggi'} dibanding minggu lalu.
+              </p>
+            </div>
+
+            <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6 lf-density-card">
+              <div className="flex items-center justify-between mb-5">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
+                    {isMonthly ? `Budget ${monthName}` : 'Budget bulan berjalan'}
+                  </p>
+                  <h2 className="text-xl font-semibold mt-1">Batas pengeluaran</h2>
+                </div>
+                <Target size={20} className="text-slate-600 dark:text-slate-300" aria-hidden="true" />
+              </div>
+
+              {alertBudget ? (
+                <>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">{alertBudget.categories?.name || 'Kategori'} sudah terpakai</p>
+                  <p className={`text-4xl font-semibold tracking-[-0.04em] mt-2 tabular-nums ${
+                    alertBudget.percent >= 100 ? 'text-rose-500' : alertBudget.percent >= 90 ? 'text-orange-500' : 'text-amber-500'
+                  }`}>
+                    {Math.round(alertBudget.percent)}%
+                  </p>
+                  <div className="mt-4 h-2 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${alertBudget.percent >= 100 ? 'bg-rose-500' : alertBudget.percent >= 90 ? 'bg-orange-500' : 'bg-amber-500'}`}
+                      style={{ width: `${Math.min(alertBudget.percent, 100)}%` }}
+                    />
+                  </div>
+                  <Link to="/budget" className="inline-block mt-4 text-sm font-medium text-slate-800 dark:text-slate-200 underline underline-offset-4">Buka Budget</Link>
+                </>
+              ) : (
+                <div className="py-7 text-center">
+                  <PiggyBank size={28} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" aria-hidden="true" />
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    {isMonthly ? `Belum ada budget di bulan ${monthName} yang melewati 70%.` : 'Belum ada budget bulan ini yang melewati 70%.'}
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      case 'quickLinks':
+        return (
+          <section key={widgetId} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4 mb-5">
+            {[
+              ['/input', 'Catat & Struk', 'Scan QRIS / struk', CircleDollarSign],
+              ['/wrapped', 'Wrapped', 'Kilas balik bulan', BarChart3],
+              ['/transfer', 'Transfer', 'Antar dompet', ArrowRightLeft],
+              ['/rekap', 'Laporan', 'Semua waktu', ReceiptText],
+              ['/wallet', 'Dompet', `${walletCount} aktif`, WalletCards],
+              ['/budget', 'Budget', 'Bulanan', PiggyBank],
+            ].map(([href, title, subtitle, Icon]) => (
+              <Link key={href} to={href} className="liquid-nav rounded-[1.7rem] p-5 lf-density-card hover:bg-white/75 dark:hover:bg-slate-800/70 transition">
+                <Icon size={18} className="text-slate-700 dark:text-slate-200" aria-hidden="true" />
+                <p className="text-sm font-semibold mt-4">{title}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
+              </Link>
+            ))}
+          </section>
+        );
+      case 'recentTransactions':
+        return (
+          <section key={widgetId} className="liquid-nav rounded-[2.2rem] p-5 md:p-7 lf-density-card mb-5">
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Aktivitas terakhir</p>
+                <h2 className="text-xl font-semibold mt-1">Transaksi terbaru</h2>
+              </div>
+              <Link to="/rekap" className="text-xs font-semibold text-slate-700 dark:text-slate-200 hover:underline underline-offset-4">Lihat semua</Link>
+            </div>
+
+            {loading ? (
+              <div className="space-y-3">
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex items-center gap-3 flex-1">
+                      <GlassSkeletonBlock className="w-10 h-10 rounded-2xl shrink-0" />
+                      <div className="space-y-1.5 flex-1">
+                        <GlassSkeletonBlock className="h-3.5 w-36 rounded-full" />
+                        <GlassSkeletonBlock className="h-3 w-48 max-w-full rounded-full" />
+                      </div>
+                    </div>
+                    <GlassSkeletonBlock className="h-4 w-24 rounded-full shrink-0" />
+                  </div>
+                ))}
+              </div>
+            ) : recent.length ? (
+              <div className="divide-y divide-slate-200/60 dark:divide-white/10">
+                {recent.map((tx) => {
+                  const income = tx.categories?.type === 'income';
+                  const hasReceipt = Boolean(extractReceiptRef(tx.tags));
+                  const txTime = extractTransactionTime(tx.tags);
+                  return (
+                    <div
+                      key={tx.id}
+                      className="lf-tx-row py-3 flex items-center justify-between gap-2 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-2xl px-2 -mx-2 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setEditingTx(tx)}
+                        className="flex items-center justify-between gap-3 text-left min-w-0 flex-1 py-0.5"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <span
+                            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                              income
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
+                            }`}
+                          >
+                            <CategoryIcon
+                              name={tx.categories?.icon}
+                              fallback={income ? ArrowUpRight : ArrowDownRight}
+                              size={16}
+                            />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold truncate text-slate-900 dark:text-slate-100">
+                              {tx.description || tx.categories?.name || 'Transaksi'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                              {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <p className={`lf-money shrink-0 text-right text-sm sm:text-base font-semibold whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                          {income ? '+' : '-'}{rupiah(tx.amount)}
+                        </p>
+                      </button>
+
+                      {hasReceipt && (
+                        <button
+                          type="button"
+                          onClick={(e) => openReceiptViewer(e, tx)}
+                          aria-label={`Lihat foto struk ${tx.description || 'transaksi'}`}
+                          title="Lihat foto struk"
+                          className="shrink-0 min-h-[38px] px-2.5 py-1.5 rounded-xl liquid-nav-pill text-slate-700 dark:text-slate-200 text-[10px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <ReceiptText size={13} aria-hidden="true" />
+                          <span className="hidden sm:inline">Struk</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">Belum ada transaksi. Mulai dari Catat.</div>
+            )}
+          </section>
+        );
+      default:
+        return null;
+    }
+  };
 
   return (
     <main className="min-h-screen pb-36 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
@@ -219,9 +506,18 @@ export default function HomeV37() {
           <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
             {isMonthly ? `Dashboard · Arus kas ${monthName}` : 'Dashboard · Lifetime cashflow'}
           </p>
-          <div className="mt-1 flex items-center justify-between gap-4">
-            <h1 className="min-w-0 text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Hi, {firstName}</h1>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <h1 className="min-w-0 text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em] truncate">Hi, {firstName}</h1>
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => dispatchUiEvent(UI_EVENTS.OPEN_COMMAND_PALETTE)}
+                aria-label="Cari menu atau transaksi"
+                title="Pencarian cepat (⌘K)"
+                className="w-11 h-11 rounded-full liquid-nav text-slate-600 dark:text-slate-300 md:hidden flex items-center justify-center border border-white/60 dark:border-white/10 shadow-sm"
+              >
+                <Search size={17} aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 onClick={toggleStealth}
@@ -230,7 +526,7 @@ export default function HomeV37() {
                 title="Mode privasi (shortcut B)"
                 className={`w-11 h-11 rounded-full md:hidden flex items-center justify-center border shadow-sm transition ${
                   isStealth
-                    ? 'bg-indigo-600 text-white border-indigo-500'
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-transparent'
                     : 'liquid-nav text-slate-600 dark:text-slate-300 border-white/60 dark:border-white/10'
                 }`}
               >
@@ -265,69 +561,79 @@ export default function HomeV37() {
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div className="grid grid-cols-2 sm:inline-flex liquid-nav-pill rounded-2xl p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => setSummaryMode('lifetime')}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all text-center ${
-                summaryMode === 'lifetime'
-                  ? 'liquid-primary text-white shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              Semua waktu
-            </button>
-            <button
-              type="button"
-              onClick={() => setSummaryMode('monthly')}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all text-center ${
-                summaryMode === 'monthly'
-                  ? 'liquid-primary text-white shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              Per bulan
-            </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="grid grid-cols-2 sm:inline-flex liquid-nav-pill rounded-2xl p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setSummaryMode('lifetime')}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all text-center ${
+                  summaryMode === 'lifetime'
+                    ? 'liquid-primary text-white shadow-sm'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Semua waktu
+              </button>
+              <button
+                type="button"
+                onClick={() => setSummaryMode('monthly')}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all text-center ${
+                  summaryMode === 'monthly'
+                    ? 'liquid-primary text-white shadow-sm'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Per bulan
+              </button>
+            </div>
+
+            {isMonthly && (
+              <div className="flex items-center gap-2">
+                <div className="liquid-nav-pill rounded-2xl px-2 py-1 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonthDate((prev) => subMonths(prev, 1))}
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition"
+                    aria-label="Bulan sebelumnya"
+                  >
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </button>
+                  <span className="text-xs font-semibold capitalize px-2 min-w-[110px] text-center select-none">
+                    {monthName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonthDate((prev) => addMonths(prev, 1))}
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition"
+                    aria-label="Bulan berikutnya"
+                  >
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                {!isSameMonth(selectedMonthDate, new Date()) && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonthDate(new Date())}
+                    className="liquid-nav px-3 py-1.5 rounded-xl text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+                  >
+                    Bulan ini
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {isMonthly && (
-            <div className="flex items-center gap-2">
-              <div className="liquid-nav-pill rounded-2xl px-2 py-1 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonthDate((prev) => subMonths(prev, 1))}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition"
-                  aria-label="Bulan sebelumnya"
-                >
-                  <ChevronLeft size={16} aria-hidden="true" />
-                </button>
-                <span className="text-xs font-semibold capitalize px-2 min-w-[110px] text-center select-none">
-                  {monthName}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonthDate((prev) => addMonths(prev, 1))}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition"
-                  aria-label="Bulan berikutnya"
-                >
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              </div>
-              {!isSameMonth(selectedMonthDate, new Date()) && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonthDate(new Date())}
-                  className="liquid-nav px-3 py-1.5 rounded-xl text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
-                >
-                  Bulan ini
-                </button>
-              )}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setLayoutModalOpen(true)}
+            className="min-h-[40px] px-3.5 py-2 rounded-2xl liquid-nav-pill text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:text-slate-950 dark:hover:text-white transition"
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            <span>Atur tampilan</span>
+          </button>
         </div>
 
         <section className="relative overflow-hidden rounded-[2.5rem] border border-white/70 dark:border-white/10 bg-white/52 dark:bg-slate-900/48 backdrop-blur-[30px] p-6 md:p-9 mb-5">
-          <div className="absolute -right-20 -top-20 w-64 h-64 rounded-full bg-rose-300/20 blur-3xl pointer-events-none" />
           <div className="relative grid lg:grid-cols-[1.2fr_.8fr] gap-7 lg:items-end">
             <div>
               <div className="flex items-start justify-between gap-4">
@@ -347,7 +653,7 @@ export default function HomeV37() {
                   aria-pressed={isStealth}
                   className={`w-11 h-11 rounded-2xl inline-flex items-center justify-center transition ${
                     isStealth
-                      ? 'bg-indigo-600 text-white shadow-sm'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm'
                       : 'liquid-nav-pill text-slate-700 dark:text-slate-200'
                   }`}
                   aria-label="Sensor nominal uang"
@@ -357,169 +663,149 @@ export default function HomeV37() {
                 </button>
               </div>
               <p className="lf-money text-[clamp(1.85rem,9.2vw,2.8rem)] md:text-[4.5rem] leading-none font-semibold tracking-[-0.055em] mt-5 whitespace-nowrap">
-                {display(currentSummary.expense)}
+                {loading ? '…' : <AnimatedNumberV40 value={currentSummary.expense} />}
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="liquid-nav rounded-[1.6rem] p-4 min-w-0 overflow-hidden">
-                <p className="text-[10px] uppercase tracking-wide text-emerald-600">
+                <p className="text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
                   {isMonthly ? 'Pemasukan bulan ini' : 'Total pemasukan'}
                 </p>
                 <p className="lf-money text-[clamp(.78rem,3.4vw,1.125rem)] md:text-lg font-semibold mt-2 break-words">
-                  {display(currentSummary.income)}
+                  {loading ? '…' : <AnimatedNumberV40 value={currentSummary.income} />}
                 </p>
               </div>
               <div className="liquid-nav rounded-[1.6rem] p-4 min-w-0 overflow-hidden">
-                <p className="text-[10px] uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                <p className="text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300">
                   {isMonthly ? 'Net bulan ini' : 'Net keseluruhan'}
                 </p>
                 <p className={`lf-money text-[clamp(.78rem,3.4vw,1.125rem)] md:text-lg font-semibold mt-2 break-words ${currentNet < 0 ? 'text-rose-500' : ''}`}>
-                  {display(currentNet)}
+                  {loading ? '…' : <AnimatedNumberV40 value={currentNet} />}
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        <ForecastSnapshotV33 preloadedForecast={forecastData} loading={loading} />
-
-        <QuickPresetsPanelV39
-          variant="home"
-          user={user}
-          wallets={walletsList}
-          categories={categoriesList}
-          presets={presets}
-          onPresetsChange={setPresets}
-          onTransactionLogged={() => load({ silent: true })}
-          loadingData={loading}
-        />
-
-        <DailyHabitCardV39 user={user} transactions={allTx} loading={loading} />
-
-        <section className="grid md:grid-cols-2 gap-5 mb-5">
-          <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Weekly comparison</p>
-                <h2 className="text-xl font-semibold mt-1">Minggu ini vs minggu lalu</h2>
-              </div>
-              {expenseDelta <= 0
-                ? <ArrowDownRight className="text-emerald-500" size={20} aria-hidden="true" />
-                : <ArrowUpRight className="text-rose-500" size={20} aria-hidden="true" />}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Minggu ini</p>
-                <p className="lf-money text-lg font-semibold mt-1">{rupiah(week.current.expense)}</p>
-              </div>
-              <div className="rounded-2xl bg-white/40 dark:bg-white/[.04] p-4">
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Minggu lalu</p>
-                <p className="lf-money text-lg font-semibold mt-1">{rupiah(week.previous.expense)}</p>
-              </div>
-            </div>
-            <p className={`text-sm mt-4 ${expenseDelta <= 0 ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-              {Math.abs(Math.round(expenseDelta))}% {expenseDelta <= 0 ? 'lebih hemat' : 'lebih tinggi'} dibanding minggu lalu.
-            </p>
-          </div>
-
-          <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
-                  {isMonthly ? `Budget ${monthName}` : 'Budget bulan berjalan'}
-                </p>
-                <h2 className="text-xl font-semibold mt-1">Batas pengeluaran</h2>
-              </div>
-              <Target size={20} className="text-indigo-500" aria-hidden="true" />
-            </div>
-
-            {alertBudget ? (
-              <>
-                <p className="text-sm text-slate-500 dark:text-slate-400">{alertBudget.categories?.name || 'Kategori'} sudah terpakai</p>
-                <p className={`text-4xl font-semibold tracking-[-0.04em] mt-2 ${
-                  alertBudget.percent >= 100 ? 'text-rose-500' : alertBudget.percent >= 90 ? 'text-orange-500' : 'text-amber-500'
-                }`}>
-                  {Math.round(alertBudget.percent)}%
-                </p>
-                <div className="mt-4 h-2 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${alertBudget.percent >= 100 ? 'bg-rose-500' : alertBudget.percent >= 90 ? 'bg-orange-500' : 'bg-amber-500'}`}
-                    style={{ width: `${Math.min(alertBudget.percent, 100)}%` }}
-                  />
-                </div>
-                <Link to="/budget" className="inline-block mt-4 text-sm font-medium text-indigo-600 dark:text-indigo-300">Buka Budget</Link>
-              </>
-            ) : (
-              <div className="py-7 text-center">
-                <PiggyBank size={28} className="mx-auto text-slate-300 mb-3" aria-hidden="true" />
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  {isMonthly ? `Belum ada budget di bulan ${monthName} yang melewati 70%.` : 'Belum ada budget bulan ini yang melewati 70%.'}
-                </p>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4 mb-5">
-          {[
-            ['/input', 'Catat & Struk', 'Scan QRIS / struk', CircleDollarSign],
-            ['/wrapped', 'Wrapped', 'Kilas balik bulan', BarChart3],
-            ['/transfer', 'Transfer', 'Antar dompet', ArrowRightLeft],
-            ['/rekap', 'Laporan', 'Semua waktu', ReceiptText],
-            ['/wallet', 'Dompet', `${walletCount} aktif`, WalletCards],
-            ['/budget', 'Budget', 'Bulanan', PiggyBank],
-          ].map(([href, title, subtitle, Icon]) => (
-            <Link key={href} to={href} className="liquid-nav rounded-[1.7rem] p-5 hover:bg-white/75 dark:hover:bg-slate-800/70 transition">
-              <Icon size={18} className="text-indigo-500" aria-hidden="true" />
-              <p className="text-sm font-semibold mt-4">{title}</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
-            </Link>
-          ))}
-        </section>
-
-        <section className="liquid-nav rounded-[2.2rem] p-5 md:p-7">
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Aktivitas terakhir</p>
-              <h2 className="text-xl font-semibold mt-1">Transaksi terbaru</h2>
-            </div>
-            <Link to="/rekap" className="text-xs font-medium text-indigo-600 dark:text-indigo-300">Lihat semua</Link>
-          </div>
-
-          {loading ? <div className="h-32 animate-pulse" /> : recent.length ? (
-            <div className="divide-y divide-white/50 dark:divide-white/10">
-              {recent.map((tx) => {
-                const income = tx.categories?.type === 'income';
-                const hasReceipt = Boolean(extractReceiptRef(tx.tags));
-                const txTime = extractTransactionTime(tx.tags);
-                return (
-                  <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <p className="text-sm font-semibold truncate">{tx.description || tx.categories?.name || 'Transaksi'}</p>
-                        {hasReceipt && (
-                          <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
-                            Struk
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-                        {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
-                      </p>
-                    </div>
-                    <p className={`lf-money shrink-0 text-right text-sm sm:text-base font-semibold whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-                      {income ? '+' : '-'}{rupiah(tx.amount)}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">Belum ada transaksi. Mulai dari Catat.</div>
-          )}
-        </section>
+        {/* User-customizable ordered widgets */}
+        {widgetLayout.filter((w) => w.visible).map((widget) => renderWidget(widget.id))}
       </div>
+
+      {/* Dashboard Widget Customizer Modal */}
+      <NativeModalDialog
+        open={layoutModalOpen}
+        onClose={() => setLayoutModalOpen(false)}
+        title="Atur tampilan dashboard"
+        description="Ubah urutan atau sembunyikan bagian yang tidak kamu butuhkan. Disimpan khusus di perangkat ini."
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-2.5">
+          {widgetLayout.map((widget, idx) => (
+            <div
+              key={widget.id}
+              className="rounded-2xl border border-slate-200/70 dark:border-white/10 bg-white/55 dark:bg-white/[0.03] p-3 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p className={`text-sm font-semibold truncate ${widget.visible ? 'text-slate-900 dark:text-white' : 'text-slate-400 line-through'}`}>
+                  {widget.label}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {widget.description}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => handleMoveWidget(widget.id, 'up')}
+                  aria-label={`Naikkan ${widget.label}`}
+                  className="w-8 h-8 rounded-xl liquid-nav-pill inline-flex items-center justify-center disabled:opacity-30"
+                >
+                  <ArrowUp size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === widgetLayout.length - 1}
+                  onClick={() => handleMoveWidget(widget.id, 'down')}
+                  aria-label={`Turunkan ${widget.label}`}
+                  className="w-8 h-8 rounded-xl liquid-nav-pill inline-flex items-center justify-center disabled:opacity-30"
+                >
+                  <ArrowDown size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={widget.visible}
+                  aria-label={`Tampilkan ${widget.label}`}
+                  onClick={() => handleToggleWidget(widget.id)}
+                  className={`w-10 h-6 rounded-full p-0.5 transition-colors ml-1 ${
+                    widget.visible ? 'bg-slate-900 dark:bg-white' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white dark:bg-slate-950 transition-transform ${
+                      widget.visible ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <div className="pt-3 flex items-center justify-between gap-3 border-t border-slate-200/70 dark:border-white/10">
+            <button
+              type="button"
+              onClick={handleResetLayout}
+              className="min-h-[42px] px-4 rounded-xl liquid-nav-pill text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5"
+            >
+              <RotateCcw size={13} aria-hidden="true" /> Reset default
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutModalOpen(false)}
+              className="liquid-primary min-h-[42px] px-5 rounded-xl text-white text-xs font-semibold"
+            >
+              Selesai
+            </button>
+          </div>
+        </div>
+      </NativeModalDialog>
+
+      {/* Direct edit modal from Recent Transactions */}
+      <TransactionEditDialogV38
+        open={Boolean(editingTx)}
+        transaction={editingTx}
+        allTransactions={allTx}
+        categories={categoriesList}
+        wallets={walletsList}
+        rules={rulesList}
+        user={user}
+        onClose={() => setEditingTx(null)}
+        onSaved={() => {
+          load({ silent: true });
+          dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+        }}
+        onOpenReceiptPreview={(url, title) => setReceiptViewer({ open: true, url, title })}
+      />
+
+      {/* Receipt preview dialog */}
+      <NativeModalDialog
+        open={receiptViewer.open}
+        onClose={() => setReceiptViewer({ open: false, url: '', title: '' })}
+        title={receiptViewer.title || 'Bukti transaksi'}
+        maxWidthClass="max-w-lg"
+      >
+        {receiptViewer.url && (
+          <img
+            src={receiptViewer.url}
+            alt={`Foto bukti transaksi ${receiptViewer.title}`}
+            width={900}
+            height={1200}
+            className="w-full h-auto rounded-2xl border border-slate-200/60 dark:border-white/10"
+          />
+        )}
+      </NativeModalDialog>
     </main>
   );
 }

@@ -1,14 +1,15 @@
-# Lar Finance V3.8
+# Lar Finance V4.0
 
 Lar Finance is a personal finance web application built with React 19, Vite, Tailwind CSS, and Supabase.
 
 ## Core Features
 
+- **V4.0 UI & Power Workflows**: Global Command Palette (`⌘K` / `Ctrl+K`), Quick-Add bottom sheet (`N`) with safe inline expression calculator (`15k+5k`, `×`, `÷`) and quick amount chips, customizable Dashboard layout with 7-day sparkline & top category breakdown, Appearance & Liquid Glass Studio (System/Light/Dark, 5 palettes including AMOLED Black, compact density, reduced-blur mode), executive virtual wallet cards with portfolio allocation bar and slide-over mutation drawer, swipeable report rows (Duplicate / Trash), sticky summary bar, animated numbers, and frosted glass shimmer skeletons.
 - **Authentication & Profiles**: Supabase Auth (login, register, password recovery) and per-user profile management with automatic old-avatar storage cleanup.
 - **Multi-Wallet Ledger & Reconciliation**: Real-time balances across cash, bank, and e-wallet accounts, wallet transfers, timestamp-aware balance reconciliation, and per-wallet mutation views.
 - **Receipt & QRIS OCR Scanner**: Upload, drag-and-drop, or paste (`Ctrl+V`) shopping receipts and QRIS/transfer screenshots to extract total amount, date, merchant, wallet, and itemized lines directly into Split Transaction, with compressed WebP receipt attachments.
 - **Financial Wrapped & Global Stealth Mode**: Five-slide interactive monthly or payday-cycle financial review with downloadable PNG summary cards, paired with 1-click global Stealth Mode (or keyboard shortcut `B`) to mask currency values across every screen.
-- **Fast Capture & Offline Queue**: Quick single or split transaction entry, Quick Inbox drafts, automation rules, and offline local queueing (`localStorage`) with automatic sync when connectivity returns.
+- **Fast Capture & Offline Queue**: Quick single or split transaction entry, 1-click Quick Presets, daily logging streak reminder, Quick Inbox drafts, automation rules, and offline local queueing (`localStorage`) with automatic sync when connectivity returns.
 - **Reports & Excel Backup/Restore**: Filterable cashflow reports (daily, weekly, monthly, custom date ranges, payday cycle), lazy-loaded `.xlsx` multi-sheet export, and idempotent `.xlsx`/`.csv` import/restore.
 - **Google Spreadsheet Full-History Mirror & Restore**: Live mirror (`/sheets`) to a user-owned Google Spreadsheet via Google Apps Script Web App (`Code.gs`), syncing 100% of historical transactions from day one plus wallets, monthly rollups, transfers, reconciliations, and debts, with 1-click idempotent restore and a ready-to-use GitHub Actions Supabase keep-alive template (`docs/supabase-keepalive.yml`).
 - **Planning Hub**: Monthly budgets, unified subscriptions & recurring bills, cashflow calendar, financial forecasting (protecting earmarked savings & sinking funds), spending anomaly insights, savings goals, sinking funds, debt/receivable tracking with wallet sync, net worth, money tags, and financial notes.

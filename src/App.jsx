@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
+import { MotionConfig, motion } from 'framer-motion';
 import { ArrowLeft, Home } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -14,6 +15,9 @@ import NetworkStatus from './components/NetworkStatus';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import MonthlyBackupReminder from './components/MonthlyBackupReminder';
 import DailyCheckinReminderV39 from './components/DailyCheckinReminderV39';
+import CommandPaletteV40 from './components/CommandPaletteV40';
+import QuickAddSheetV40 from './components/QuickAddSheetV40';
+import { RouteSkeletonV40 } from './components/GlassSkeletonV40';
 
 const LoginV3 = lazy(() => import('./pages/LoginV3'));
 const HomeV37 = lazy(() => import('./pages/HomeV37'));
@@ -66,26 +70,15 @@ const PLANNING_SUBROUTES = [
   '/categories',
 ];
 
-function LoadingScreen() {
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="liquid-nav rounded-[1.75rem] px-8 py-7 text-center">
-        <div className="w-9 h-9 mx-auto rounded-full border-[2px] border-slate-300/70 border-t-slate-700 dark:border-slate-600 dark:border-t-white animate-spin" />
-        <p className="text-[11px] font-medium text-slate-500 mt-4 tracking-wide">Menyiapkan Lar Finance</p>
-      </div>
-    </div>
-  );
-}
-
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
+  if (loading) return <RouteSkeletonV40 />;
   return user ? children : <Navigate to="/login" replace />;
 }
 
 function PublicOnlyRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
+  if (loading) return <RouteSkeletonV40 />;
   return user ? <Navigate to="/" replace /> : children;
 }
 
@@ -171,10 +164,19 @@ function AppLayout({ children }) {
         </div>
       )}
       <div className={user && !authScreen && isPlanningSubroute ? 'lf-subroute-shell' : ''}>
-        <Suspense fallback={<LoadingScreen />}>
-          {children}
+        <Suspense fallback={<RouteSkeletonV40 />}>
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+          >
+            {children}
+          </motion.div>
         </Suspense>
       </div>
+      {user && !authScreen && <CommandPaletteV40 />}
+      {user && !authScreen && <QuickAddSheetV40 />}
       {user && !authScreen && <PwaInstallPrompt />}
       {user && !authScreen && <DailyCheckinReminderV39 />}
       {user && !authScreen && <MonthlyBackupReminder />}
@@ -184,37 +186,39 @@ function AppLayout({ children }) {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <PrivacyProvider>
-        <AuthProvider>
-          <AppErrorBoundary>
-            <Router>
-              <Toaster
-                position="top-center"
-                reverseOrder={false}
-                toastOptions={{
-                  duration: 3200,
-                  style: {
-                    borderRadius: '18px',
-                    background: 'rgba(15,23,42,.88)',
-                    color: '#fff',
-                    fontWeight: 500,
-                    fontSize: '13px',
-                    padding: '12px 16px',
-                    backdropFilter: 'blur(18px)',
-                    border: '1px solid rgba(255,255,255,.10)',
-                    boxShadow: '0 18px 50px rgba(15,23,42,.18)',
-                  },
-                }}
-              />
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <PrivacyProvider>
+          <AuthProvider>
+            <AppErrorBoundary>
+              <Router>
+                <Toaster
+                  position="top-center"
+                  reverseOrder={false}
+                  toastOptions={{
+                    duration: 3200,
+                    style: {
+                      borderRadius: '18px',
+                      background: 'rgba(15,23,42,.88)',
+                      color: '#fff',
+                      fontWeight: 500,
+                      fontSize: '13px',
+                      padding: '12px 16px',
+                      backdropFilter: 'blur(18px)',
+                      border: '1px solid rgba(255,255,255,.10)',
+                      boxShadow: '0 18px 50px rgba(15,23,42,.18)',
+                    },
+                  }}
+                />
 
-              <AppLayout>
-                <AppRoutes />
-              </AppLayout>
-            </Router>
-          </AppErrorBoundary>
-        </AuthProvider>
-      </PrivacyProvider>
-    </ThemeProvider>
+                <AppLayout>
+                  <AppRoutes />
+                </AppLayout>
+              </Router>
+            </AppErrorBoundary>
+          </AuthProvider>
+        </PrivacyProvider>
+      </ThemeProvider>
+    </MotionConfig>
   );
 }

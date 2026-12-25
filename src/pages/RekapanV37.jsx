@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownRight,
+  ArrowUp,
   ArrowUpRight,
   BarChart3,
   Calendar,
@@ -42,10 +43,16 @@ import {
   loadAccessibleCategories,
   rupiah,
   visibleUserTags,
+  withReceiptTag,
 } from '../lib/financeDataV35';
+import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
+import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import CategoryIcon from '../components/CategoryIcon';
+import { ReportListSkeletonV40 } from '../components/GlassSkeletonV40';
 import NativeModalDialog from '../components/NativeModalDialog';
+import SwipeableTxRowV40 from '../components/SwipeableTxRowV40';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 
 const getGroupMeta = (dateString, timeframe) => {
@@ -77,21 +84,27 @@ const getGroupMeta = (dateString, timeframe) => {
   return { key, label };
 };
 
-const StatCard = ({ label, value, tone = 'slate', icon: Icon }) => {
+const StatCard = ({ label, value, rawNumeric = null, loading = false, tone = 'slate', icon: Icon }) => {
   const toneClass = {
     emerald: 'text-emerald-600 dark:text-emerald-300 bg-emerald-500/8',
     rose: 'text-rose-500 dark:text-rose-300 bg-rose-500/8',
-    indigo: 'text-indigo-600 dark:text-indigo-300 bg-indigo-500/8',
+    indigo: 'text-slate-700 dark:text-slate-200 bg-slate-500/10',
     slate: 'text-slate-600 dark:text-slate-300 bg-slate-500/8',
   }[tone];
 
   return (
-    <div className="liquid-nav rounded-[1.8rem] p-5 md:p-6">
+    <div className="liquid-nav rounded-[1.8rem] p-5 md:p-6 lf-density-card">
       <div className="flex items-center justify-between gap-3 mb-4">
         <span className="text-[10px] uppercase tracking-[0.14em] font-medium text-slate-400">{label}</span>
-        <span className={`w-9 h-9 rounded-2xl inline-flex items-center justify-center ${toneClass}`}><Icon size={16} /></span>
+        <span className={`w-9 h-9 rounded-2xl inline-flex items-center justify-center ${toneClass}`}><Icon size={16} aria-hidden="true" /></span>
       </div>
-      <p className="lf-money text-lg sm:text-xl md:text-2xl font-semibold tracking-[-0.03em] whitespace-nowrap">{value}</p>
+      <p className="lf-money text-lg sm:text-xl md:text-2xl font-semibold tracking-[-0.03em] whitespace-nowrap">
+        {loading
+          ? '…'
+          : rawNumeric !== null
+            ? <AnimatedNumberV40 value={rawNumeric} />
+            : value}
+      </p>
     </div>
   );
 };
@@ -101,11 +114,13 @@ export default function RekapanV37() {
   const { isDark, toggleTheme } = useTheme();
   const { isStealth, toggleStealth } = usePrivacy();
   const [searchParams, setSearchParams] = useSearchParams();
+  const summaryRef = useRef(null);
+  const [showStickySummary, setShowStickySummary] = useState(false);
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [wallets, setWallets] = useState([]);
   const [rules, setRules] = useState([]);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => searchParams.get('q') || '');
   const [timeframe, setTimeframe] = useState('month'); // 'month' | 'week' | 'day'
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'expense' | 'income'
   const [walletFilter, setWalletFilter] = useState(() => searchParams.get('wallet') || 'all');
@@ -124,11 +139,15 @@ export default function RekapanV37() {
   const resetAllFilters = () => {
     setTimeframe('month');
     setTypeFilter('all');
-    changeWalletFilter('all');
+    setWalletFilter('all');
     setDateFrom('');
     setDateTo('');
     setActivePreset('all');
     setQuery('');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('wallet');
+    nextParams.delete('q');
+    setSearchParams(nextParams, { replace: true });
   };
 
   const activeFilterChips = useMemo(() => {
@@ -277,6 +296,100 @@ export default function RekapanV37() {
   };
 
   useEffect(() => { load(); }, [user?.id]);
+
+  useEffect(() => {
+    const refresh = () => load({ silent: true });
+    window.addEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+    return () => window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const qParam = searchParams.get('q');
+    if (qParam !== null && qParam !== query) {
+      setQuery(qParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    const el = summaryRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowStickySummary(!entry.isIntersecting),
+      { threshold: 0, rootMargin: '-88px 0px 0px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const handleDuplicateTx = async (tx) => {
+    if (!user?.id || !tx || saving) return;
+    const now = new Date();
+    const cleanTags = visibleUserTags(tx.tags);
+    const clonedRow = {
+      user_id: user.id,
+      amount: Number(tx.amount || 0),
+      transaction_date: format(now, 'yyyy-MM-dd'),
+      description: String(tx.description || tx.categories?.name || 'Transaksi').slice(0, 180),
+      category_id: tx.category_id,
+      wallet_id: tx.wallet_id,
+      payment_method: tx.payment_method || tx.wallets?.name || 'Manual',
+      tags: withReceiptTag(cleanTags, '', format(now, 'HH:mm')),
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: [clonedRow] });
+      toast.success(`Offline · Duplikat "${clonedRow.description}" masuk antrean lokal`);
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+      return;
+    }
+
+    setSaving(true);
+    let result;
+    try {
+      result = await supabase.from('transactions').insert([clonedRow]);
+    } catch (err) {
+      result = { error: err };
+    }
+    setSaving(false);
+
+    if (result?.error) {
+      if (isNetworkFailure(result.error)) {
+        enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: [clonedRow] });
+        toast.success(`Koneksi terputus · Duplikat "${clonedRow.description}" masuk antrean lokal`);
+        dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+        return;
+      }
+      toast.error(result.error.message || 'Gagal menduplikat transaksi');
+      return;
+    }
+
+    triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    toast.success(`Diduplikat ke hari ini · ${rupiah(clonedRow.amount)}`);
+    load({ silent: true });
+  };
+
+  const handleTrashTx = async (tx) => {
+    if (!user?.id || !tx || saving) return;
+    const label = tx.description || tx.categories?.name || 'transaksi ini';
+    if (!window.confirm(`Pindahkan "${label}" ke Trash? Kamu bisa memulihkannya selama 30 hari.`)) {
+      return;
+    }
+
+    setSaving(true);
+    const { error } = await supabase.rpc('trash_transaction', { p_transaction_id: tx.id });
+    setSaving(false);
+
+    if (error) {
+      toast.error(error.message || 'Gagal memindahkan transaksi ke Trash');
+      return;
+    }
+
+    triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    toast.success('Transaksi dipindahkan ke Trash');
+    load({ silent: true });
+  };
 
   // Reset to first page when filtering or searching
   useEffect(() => {
@@ -502,10 +615,19 @@ export default function RekapanV37() {
           <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
             <button
               type="button"
+              onClick={() => dispatchUiEvent(UI_EVENTS.OPEN_COMMAND_PALETTE)}
+              className="liquid-nav w-11 h-11 rounded-2xl md:hidden flex items-center justify-center text-slate-600 dark:text-slate-300"
+              aria-label="Cari cepat menu atau transaksi"
+              title="Pencarian cepat (⌘K)"
+            >
+              <Search size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               onClick={toggleStealth}
               aria-pressed={isStealth}
               className={`w-11 h-11 rounded-2xl md:hidden flex items-center justify-center transition ${
-                isStealth ? 'bg-indigo-600 text-white' : 'liquid-nav text-slate-600 dark:text-slate-300'
+                isStealth ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950' : 'liquid-nav text-slate-600 dark:text-slate-300'
               }`}
               aria-label="Sensor nominal uang"
               title="Mode privasi (shortcut B)"
@@ -557,36 +679,95 @@ export default function RekapanV37() {
           </div>
         </header>
 
-        <section className="grid sm:grid-cols-3 gap-3 md:gap-4 mb-5">
+        {/* Feature 7: Compact Sticky Summary Bar */}
+        <AnimatePresence>
+          {showStickySummary && !loading && (
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+              className="fixed z-40 left-3 right-3 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(94vw,1080px)] top-3 md:top-24 liquid-nav rounded-2xl px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-3"
+              aria-label="Ringkasan transaksi saat digulir"
+            >
+              <div className="flex items-center gap-3 sm:gap-5 min-w-0 overflow-x-auto text-xs">
+                <div className="shrink-0">
+                  <span className="text-[9px] uppercase tracking-wider text-slate-400 block">Masuk</span>
+                  <span className="lf-money font-semibold text-emerald-600 dark:text-emerald-300">+{rupiah(filteredSummary.income)}</span>
+                </div>
+                <div className="shrink-0">
+                  <span className="text-[9px] uppercase tracking-wider text-slate-400 block">Keluar</span>
+                  <span className="lf-money font-semibold text-rose-500">-{rupiah(filteredSummary.expense)}</span>
+                </div>
+                <div className="hidden sm:block shrink-0">
+                  <span className="text-[9px] uppercase tracking-wider text-slate-400 block">Net</span>
+                  <span className={`lf-money font-semibold ${filteredSummary.net < 0 ? 'text-rose-500' : 'text-slate-900 dark:text-white'}`}>
+                    {rupiah(filteredSummary.net)}
+                  </span>
+                </div>
+                <span className="hidden md:inline-block text-[11px] text-slate-400 shrink-0">
+                  {filteredSummary.count} transaksi
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFilters(true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl liquid-nav-pill text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                >
+                  <SlidersHorizontal size={12} aria-hidden="true" />
+                  <span className="hidden sm:inline">Filter</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl liquid-primary text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                  aria-label="Kembali ke atas"
+                >
+                  <ArrowUp size={12} aria-hidden="true" />
+                  <span className="hidden sm:inline">Atas</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <section ref={summaryRef} className="grid sm:grid-cols-3 gap-3 md:gap-4 mb-5">
           {typeFilter === 'expense' ? (
             <>
-              <StatCard label="Total pengeluaran" value={loading ? '…' : rupiah(filteredSummary.expense)} tone="rose" icon={ArrowDownRight} />
-              <StatCard label="Transaksi pengeluaran" value={loading ? '…' : `${filteredSummary.count} transaksi`} tone="slate" icon={Layers} />
+              <StatCard label="Total pengeluaran" rawNumeric={filteredSummary.expense} loading={loading} tone="rose" icon={ArrowDownRight} />
+              <StatCard label="Transaksi pengeluaran" value={`${filteredSummary.count} transaksi`} loading={loading} tone="slate" icon={Layers} />
               <StatCard
                 label="Rata-rata transaksi"
-                value={loading ? '…' : rupiah(filteredSummary.count ? Math.round(filteredSummary.expense / filteredSummary.count) : 0)}
+                rawNumeric={filteredSummary.count ? Math.round(filteredSummary.expense / filteredSummary.count) : 0}
+                loading={loading}
                 tone="indigo"
                 icon={ArrowDownRight}
               />
             </>
           ) : typeFilter === 'income' ? (
             <>
-              <StatCard label="Total pemasukan" value={loading ? '…' : rupiah(filteredSummary.income)} tone="emerald" icon={ArrowUpRight} />
-              <StatCard label="Transaksi pemasukan" value={loading ? '…' : `${filteredSummary.count} transaksi`} tone="slate" icon={Layers} />
+              <StatCard label="Total pemasukan" rawNumeric={filteredSummary.income} loading={loading} tone="emerald" icon={ArrowUpRight} />
+              <StatCard label="Transaksi pemasukan" value={`${filteredSummary.count} transaksi`} loading={loading} tone="slate" icon={Layers} />
               <StatCard
                 label="Rata-rata transaksi"
-                value={loading ? '…' : rupiah(filteredSummary.count ? Math.round(filteredSummary.income / filteredSummary.count) : 0)}
+                rawNumeric={filteredSummary.count ? Math.round(filteredSummary.income / filteredSummary.count) : 0}
+                loading={loading}
                 tone="indigo"
                 icon={ArrowUpRight}
               />
             </>
           ) : (
             <>
-              <StatCard label="Total pemasukan" value={loading ? '…' : rupiah(filteredSummary.income)} tone="emerald" icon={ArrowUpRight} />
-              <StatCard label="Total pengeluaran" value={loading ? '…' : rupiah(filteredSummary.expense)} tone="rose" icon={ArrowDownRight} />
+              <StatCard label="Total pemasukan" rawNumeric={filteredSummary.income} loading={loading} tone="emerald" icon={ArrowUpRight} />
+              <StatCard label="Total pengeluaran" rawNumeric={filteredSummary.expense} loading={loading} tone="rose" icon={ArrowDownRight} />
               <StatCard
                 label="Net keseluruhan"
-                value={loading ? '…' : rupiah(filteredSummary.net)}
+                rawNumeric={filteredSummary.net}
+                loading={loading}
                 tone={filteredSummary.net < 0 ? 'rose' : 'indigo'}
                 icon={filteredSummary.net < 0 ? ArrowDownRight : ArrowUpRight}
               />
@@ -968,7 +1149,7 @@ export default function RekapanV37() {
           </div>
 
           {loading ? (
-            <div className="space-y-3">{[1,2,3].map((item) => <div key={item} className="h-20 rounded-2xl bg-white/35 dark:bg-white/[.04] animate-pulse" />)}</div>
+            <ReportListSkeletonV40 />
           ) : !paginatedGroups.length ? (
             <div className="py-14 text-center text-sm text-slate-400">
               {query || typeFilter !== 'all' || dateFrom || dateTo ? 'Tidak ada transaksi yang cocok dengan filter.' : 'Belum ada transaksi.'}
@@ -1007,66 +1188,71 @@ export default function RekapanV37() {
                       const hasReceipt = Boolean(extractReceiptRef(tx.tags));
                       const txTime = extractTransactionTime(tx.tags);
                       return (
-                        <div
+                        <SwipeableTxRowV40
                           key={tx.id}
-                          className="w-full py-2.5 px-2 sm:px-3 flex items-center justify-between gap-2 hover:bg-white/35 dark:hover:bg-white/[.03] rounded-2xl transition-colors"
+                          disabled={saving}
+                          onDuplicate={() => handleDuplicateTx(tx)}
+                          onDelete={() => handleTrashTx(tx)}
+                          className="lf-tx-row"
                         >
-                          <button
-                            type="button"
-                            onClick={() => openEdit(tx)}
-                            className="py-1 flex items-center justify-between gap-3 text-left min-w-0 flex-1"
-                          >
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${income ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-300'}`}>
-                                <CategoryIcon
-                                  name={tx.categories?.icon}
-                                  fallback={income ? ArrowUpRight : ArrowDownRight}
-                                  size={17}
-                                />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">
-                                    {tx.description || tx.categories?.name || 'Transaksi'}
-                                  </p>
-                                  {tx.split_group_id && (
-                                    <span className="shrink-0 text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/12 px-1.5 py-0.5 rounded-md">
-                                      Split
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-                                  {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })}{txTime ? ` · ${txTime}` : ''} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
-                                </p>
-                                {userTags.length > 0 && (
-                                  <div className="flex flex-wrap gap-1 mt-1">
-                                    {userTags.map((tag) => (
-                                      <span key={tag} className="text-[10px] font-medium text-indigo-600 dark:text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded-md">
-                                        #{tag}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            <p className={`lf-money shrink-0 text-right font-semibold text-sm sm:text-base whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-                              {income ? '+' : '-'}{rupiah(tx.amount)}
-                            </p>
-                          </button>
-
-                          {hasReceipt && (
+                          <div className="w-full py-2.5 px-2 sm:px-3 flex items-center justify-between gap-2 hover:bg-white/35 dark:hover:bg-white/[.03] rounded-2xl transition-colors">
                             <button
                               type="button"
-                              onClick={() => openReceiptViewer(tx)}
-                              aria-label={`Lihat foto struk ${tx.description || 'transaksi'}`}
-                              title="Lihat foto struk"
-                              className="shrink-0 min-h-[40px] px-2.5 py-2 rounded-xl liquid-nav-pill text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                              onClick={() => openEdit(tx)}
+                              className="py-1 flex items-center justify-between gap-3 text-left min-w-0 flex-1"
                             >
-                              <ReceiptText size={14} aria-hidden="true" />
-                              <span className="hidden sm:inline">Struk</span>
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${income ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-300'}`}>
+                                  <CategoryIcon
+                                    name={tx.categories?.icon}
+                                    fallback={income ? ArrowUpRight : ArrowDownRight}
+                                    size={17}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">
+                                      {tx.description || tx.categories?.name || 'Transaksi'}
+                                    </p>
+                                    {tx.split_group_id && (
+                                      <span className="shrink-0 text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/12 px-1.5 py-0.5 rounded-md">
+                                        Split
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                                    {format(parseISO(tx.transaction_date), 'd MMM yyyy', { locale: id })}{txTime ? ` · ${txTime}` : ''} · {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || tx.payment_method || 'Manual'}
+                                  </p>
+                                  {userTags.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                      {userTags.map((tag) => (
+                                        <span key={tag} className="text-[10px] font-medium text-slate-700 dark:text-slate-300 bg-slate-900/[0.06] dark:bg-white/[0.08] px-1.5 py-0.5 rounded-md">
+                                          #{tag}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <p className={`lf-money shrink-0 text-right font-semibold text-sm sm:text-base whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                                {income ? '+' : '-'}{rupiah(tx.amount)}
+                              </p>
                             </button>
-                          )}
-                        </div>
+
+                            {hasReceipt && (
+                              <button
+                                type="button"
+                                onClick={() => openReceiptViewer(tx)}
+                                aria-label={`Lihat foto struk ${tx.description || 'transaksi'}`}
+                                title="Lihat foto struk"
+                                className="shrink-0 min-h-[40px] px-2.5 py-2 rounded-xl liquid-nav-pill text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <ReceiptText size={14} aria-hidden="true" />
+                                <span className="hidden sm:inline">Struk</span>
+                              </button>
+                            )}
+                          </div>
+                        </SwipeableTxRowV40>
                       );
                     })}
                   </div>

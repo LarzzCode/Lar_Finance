@@ -41,6 +41,8 @@ import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
+import { dispatchUiEvent, evaluateAmountExpression, UI_EVENTS } from '../lib/uiEnhancementsV40';
+import AmountCalculatorBarV40 from '../components/AmountCalculatorBarV40';
 import CategoryIcon from '../components/CategoryIcon';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
@@ -269,8 +271,13 @@ export default function InputDataV36() {
   }, [showAll, sortedCategories, selectedCategory]);
   const selectedWalletData = wallets.find((wallet) => String(wallet.id) === String(selectedWallet));
   const selectedCategoryData = categories.find((category) => String(category.id) === String(selectedCategory));
-  const numericAmount = Number(amount || 0);
-  const formattedAmount = amount ? new Intl.NumberFormat('id-ID').format(amount) : '';
+  const amountEval = useMemo(() => evaluateAmountExpression(amount), [amount]);
+  const numericAmount = amountEval.valid ? amountEval.value : 0;
+  const formattedAmount = amountEval.isExpression
+    ? amount
+    : amount
+      ? new Intl.NumberFormat('id-ID').format(amount.replace(/\D/g, ''))
+      : '';
 
   const splitSum = splits.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const splitDifference = numericAmount - splitSum;
@@ -475,6 +482,9 @@ export default function InputDataV36() {
   const saveTransaction = async (keepOpen = false) => {
     const wallet = wallets.find((item) => String(item.id) === String(selectedWallet));
 
+    if (amountEval.isExpression && !amountEval.valid) {
+      return toast.error(amountEval.error || 'Rumus nominal belum valid');
+    }
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       return toast.error('Nominal harus lebih dari 0');
     }
@@ -538,6 +548,7 @@ export default function InputDataV36() {
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
       setLoading(false);
       toast.success('Offline · Disimpan ke antrean lokal & akan disinkronkan otomatis');
       if (keepOpen) {
@@ -561,6 +572,7 @@ export default function InputDataV36() {
     if (result?.error) {
       if (isNetworkFailure(result.error)) {
         enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
+        dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
         toast.success('Koneksi terputus · Disimpan ke antrean lokal & disinkronkan saat online');
         if (keepOpen) {
           resetFormFields();
@@ -573,6 +585,7 @@ export default function InputDataV36() {
     }
 
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
 
     if (keepOpen) {
       toast.success('Tersimpan · Silakan catat transaksi berikutnya');
@@ -802,25 +815,35 @@ export default function InputDataV36() {
                 ))}
               </div>
 
-              <div className="pt-9 pb-5 text-center">
-                <label htmlFor="transaction-amount" className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 block mb-3">
-                  Nominal transaksi
-                </label>
-                <div className="flex items-baseline justify-center gap-2">
-                  <span className="text-lg text-slate-400">Rp</span>
-                  <input
-                    id="transaction-amount"
-                    name="amount"
-                    autoFocus
-                    inputMode="numeric"
-                    value={formattedAmount}
-                    onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
-                    placeholder="0"
-                    className={`lf-amount-input max-w-md w-full text-center text-[2.8rem] md:text-[4rem] font-semibold tracking-[-0.05em] ${
-                      type === 'expense' ? 'text-rose-500' : 'text-emerald-500'
-                    }`}
-                  />
+              <div className="pt-9 pb-5 text-center space-y-4">
+                <div>
+                  <label htmlFor="transaction-amount" className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 block mb-3">
+                    Nominal transaksi · bisa hitung langsung (mis. 15k+5k)
+                  </label>
+                  <div className="flex items-baseline justify-center gap-2">
+                    <span className="text-lg text-slate-400">Rp</span>
+                    <input
+                      id="transaction-amount"
+                      name="amount"
+                      autoFocus
+                      inputMode="text"
+                      autoComplete="off"
+                      value={formattedAmount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="0"
+                      className={`lf-amount-input max-w-md w-full text-center text-[2.8rem] md:text-[4rem] font-semibold tracking-[-0.05em] ${
+                        type === 'expense' ? 'text-rose-500' : 'text-emerald-500'
+                      }`}
+                    />
+                  </div>
                 </div>
+
+                <AmountCalculatorBarV40
+                  rawInput={amount}
+                  onRawInputChange={setAmount}
+                  onCommitNumeric={(val) => setAmount(String(val))}
+                  accentType={type}
+                />
               </div>
             </section>
 

@@ -9,6 +9,7 @@ import {
   LogOut,
   Moon,
   PiggyBank,
+  Search,
   Sun,
   UserRound,
   WalletCards,
@@ -16,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import toast from 'react-hot-toast';
 
 const desktopLinks = [
@@ -78,22 +80,34 @@ export default function NavbarV3() {
     navigate('/login');
   };
 
+  const handleOpenCommandPalette = () => {
+    dispatchUiEvent(UI_EVENTS.OPEN_COMMAND_PALETTE);
+  };
+
+  const handleMobileFab = () => {
+    if (location.pathname === '/input') {
+      document.getElementById('transaction-amount')?.focus();
+      return;
+    }
+    dispatchUiEvent(UI_EVENTS.OPEN_QUICK_ADD);
+  };
+
   return (
     <>
-      <div className="hidden md:flex fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[min(95vw,1080px)] pointer-events-none">
+      <div className="hidden md:flex fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[min(96vw,1160px)] pointer-events-none">
         <nav aria-label="Navigasi utama" className="liquid-nav pointer-events-auto w-full rounded-[1.8rem] px-2.5 py-2.5 flex items-center gap-1.5">
-          <Link to="/" className="w-12 h-11 rounded-2xl flex items-center justify-center text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white border border-white/50 dark:border-white/10 bg-white/35 dark:bg-white/[0.04]">
+          <Link to="/" className="w-12 h-11 rounded-2xl flex items-center justify-center text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white border border-white/50 dark:border-white/10 bg-white/35 dark:bg-white/[0.04] shrink-0">
             LF.
           </Link>
 
-          <div className="flex items-center flex-1 gap-1 ml-1">
+          <div className="flex items-center flex-1 gap-0.5 lg:gap-1 ml-1 min-w-0">
             {desktopLinks.map(({ path, label, icon: Icon }) => {
               const active = isPathActive(location.pathname, path);
               return (
                 <Link
                   key={path}
                   to={path}
-                  className={`relative px-3.5 lg:px-4 py-2.5 rounded-2xl text-[13px] font-medium transition-colors ${
+                  className={`relative px-3 lg:px-4 py-2.5 rounded-2xl text-[13px] font-medium transition-colors whitespace-nowrap ${
                     active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
@@ -113,7 +127,21 @@ export default function NavbarV3() {
             })}
           </div>
 
-          <Link to="/input" className="liquid-primary inline-flex items-center gap-2 rounded-2xl text-white px-4 py-2.5 text-[13px] font-semibold transition-transform active:scale-[.98]">
+          <button
+            type="button"
+            onClick={handleOpenCommandPalette}
+            aria-label="Buka pencarian cepat (Ctrl+K atau Cmd+K)"
+            title="Cari cepat (⌘K / Ctrl+K)"
+            className="liquid-nav-pill h-10 px-2.5 lg:px-3 rounded-2xl text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white inline-flex items-center gap-2 text-xs font-medium transition shrink-0"
+          >
+            <Search size={15} strokeWidth={1.9} aria-hidden="true" />
+            <span className="hidden lg:inline text-slate-500 dark:text-slate-400">Cari…</span>
+            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-900/[0.06] dark:bg-white/[0.08] text-slate-500 dark:text-slate-300">
+              ⌘K
+            </kbd>
+          </button>
+
+          <Link to="/input" className="liquid-primary inline-flex items-center gap-2 rounded-2xl text-white px-4 py-2.5 text-[13px] font-semibold transition-transform active:scale-[.98] shrink-0">
             <CirclePlus size={16} strokeWidth={2} aria-hidden="true" /> Catat
           </Link>
 
@@ -123,9 +151,9 @@ export default function NavbarV3() {
             aria-pressed={isStealth}
             aria-label="Sensor nominal uang"
             title="Mode privasi (shortcut B)"
-            className={`ml-0.5 w-10 h-10 rounded-2xl inline-flex items-center justify-center transition ${
+            className={`ml-0.5 w-10 h-10 rounded-2xl inline-flex items-center justify-center transition shrink-0 ${
               isStealth
-                ? 'bg-indigo-600 text-white shadow-sm'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm'
                 : 'liquid-nav-pill text-slate-600 dark:text-slate-300'
             }`}
           >
@@ -136,7 +164,7 @@ export default function NavbarV3() {
             type="button"
             onClick={toggleTheme}
             title={isDark ? 'Mode terang' : 'Mode gelap'}
-            className="ml-0.5 w-10 h-10 rounded-2xl liquid-nav-pill text-slate-600 dark:text-slate-300 inline-flex items-center justify-center"
+            className="ml-0.5 w-10 h-10 rounded-2xl liquid-nav-pill text-slate-600 dark:text-slate-300 inline-flex items-center justify-center shrink-0"
             aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
           >
             {isDark ? <Sun size={16} strokeWidth={1.9} aria-hidden="true" /> : <Moon size={16} strokeWidth={1.9} aria-hidden="true" />}
@@ -145,7 +173,8 @@ export default function NavbarV3() {
           <button
             type="button"
             onClick={handleLogout}
-            className="ml-0.5 inline-flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-[13px] font-medium text-rose-500 hover:bg-rose-50/70 dark:hover:bg-rose-950/20 transition-colors"
+            className="ml-0.5 inline-flex items-center gap-2 rounded-2xl px-3 py-2.5 text-[13px] font-medium text-rose-500 hover:bg-rose-50/70 dark:hover:bg-rose-950/20 transition-colors shrink-0"
+            aria-label="Keluar dari akun"
           >
             <LogOut size={16} strokeWidth={1.9} aria-hidden="true" />
             <span className="hidden xl:inline">Keluar</span>
@@ -159,12 +188,18 @@ export default function NavbarV3() {
             const active = isPathActive(location.pathname, path);
             if (isFab) {
               return (
-                <Link key={path} to={path} className="flex flex-col items-center justify-center relative -top-1">
+                <button
+                  key={path}
+                  type="button"
+                  onClick={handleMobileFab}
+                  aria-label="Catat transaksi cepat"
+                  className="flex flex-col items-center justify-center relative -top-1"
+                >
                   <motion.span whileTap={{ scale: 0.92 }} className="liquid-primary w-11 h-11 rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] ring-white/70 dark:ring-slate-900/80 shadow-md">
                     <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
                   </motion.span>
                   <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">{label}</span>
-                </Link>
+                </button>
               );
             }
             return (
