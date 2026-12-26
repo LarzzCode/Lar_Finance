@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../lib/confirmDialogV40';
 import {
   Check,
   CheckCircle2,
@@ -178,11 +179,14 @@ export default function GoogleSheetsSyncV38() {
       setStatusError('Masukkan URL Web App Google Spreadsheet terlebih dahulu.');
       return;
     }
-    if (
-      !window.confirm(
-        'Tarik data dari Google Spreadsheet ke akun ini? Transaksi yang sudah ada tidak akan diduplikasi, hanya transaksi dan dompet yang belum ada yang akan ditambahkan.'
-      )
-    ) {
+    const restoreOk = await confirmDialog({
+      title: 'Tarik data dari Google Spreadsheet?',
+      message: 'Transaksi yang sudah ada tidak akan diduplikasi, hanya transaksi dan dompet yang belum ada yang akan ditambahkan.',
+      confirmLabel: 'Tarik data',
+      cancelLabel: 'Batal',
+      tone: 'neutral',
+    });
+    if (!restoreOk) {
       return;
     }
 
@@ -215,7 +219,14 @@ export default function GoogleSheetsSyncV38() {
   };
 
   const disconnectSheets = async () => {
-    if (!window.confirm('Putuskan koneksi Google Spreadsheet dari Lar Finance? File di Google Drive kamu tetap aman dan tidak ikut terhapus.')) {
+    const ok = await confirmDialog({
+      title: 'Putuskan Google Spreadsheet?',
+      message: 'Koneksi ke Lar Finance akan dilepas. File di Google Drive kamu tetap aman dan tidak ikut terhapus.',
+      confirmLabel: 'Putuskan',
+      cancelLabel: 'Batal',
+      tone: 'warning',
+    });
+    if (!ok) {
       return;
     }
     const cleared = await saveSheetsConfig(supabase, user, {

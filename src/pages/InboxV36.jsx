@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { findMatchingRule, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const parseTags = (value) =>
   [...new Set(String(value || '').split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))];
@@ -162,7 +163,14 @@ export default function InboxV36() {
   };
 
   const remove = async (item) => {
-    if (!window.confirm('Buang draft transaksi ini dari Inbox?')) return;
+    const ok = await confirmDialog({
+      title: 'Buang draft dari Inbox?',
+      message: 'Draft transaksi ini belum diposting dan akan dihapus permanen dari Inbox.',
+      confirmLabel: 'Buang draft',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('transaction_inbox').delete().eq('id', item.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Draft dibuang');

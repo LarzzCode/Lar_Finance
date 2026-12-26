@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { confirmDialog } from '../lib/confirmDialogV40';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -135,7 +136,14 @@ export default function CategoriesV3() {
     if (error) return toast.error(error.message);
     const references = (txRes.count || 0) + (budgetRes.count || 0) + (subRes.count || 0) + (ruleRes.count || 0) + (trashRes.count || 0);
     if (references > 0) return toast.error(`Kategori masih dipakai ${references} data. Edit namanya jika perlu.`);
-    if (!window.confirm(`Hapus kategori "${category.name}"?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus kategori "${category.name}"?`,
+      message: 'Kategori ini tidak terpakai oleh transaksi mana pun dan akan dihapus.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error: deleteError } = await supabase.from('categories').delete().eq('id', category.id).eq('user_id', user.id);
     if (deleteError) return toast.error(deleteError.message);
     toast.success('Kategori dihapus');

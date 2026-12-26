@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -71,6 +72,43 @@ export default function NavbarV3() {
   const { signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { isStealth, toggleStealth } = usePrivacy();
+
+  const [navCompact, setNavCompact] = useState(false);
+  const lastScrollYRef = useRef(0);
+
+  useEffect(() => {
+    setNavCompact(false);
+    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    lastScrollYRef.current = window.scrollY;
+
+    const handleScroll = () => {
+      if (window.innerWidth >= 768) {
+        setNavCompact(false);
+        return;
+      }
+      const currentY = window.scrollY;
+      const delta = currentY - lastScrollYRef.current;
+
+      if (currentY <= 48) {
+        setNavCompact(false);
+      } else if (delta > 14 && currentY > 96) {
+        setNavCompact(true);
+      } else if (delta < -10) {
+        setNavCompact(false);
+      }
+
+      if (Math.abs(delta) > 6 || currentY <= 48) {
+        lastScrollYRef.current = currentY;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const handleLogout = async () => {
     const { error, cancelled } = await signOut();
@@ -174,17 +212,40 @@ export default function NavbarV3() {
         </nav>
       </div>
 
-      <nav aria-label="Navigasi seluler" className="lf-mobile-nav liquid-nav md:hidden fixed left-1/2 -translate-x-1/2 z-50 rounded-[1.6rem] px-2 py-1">
+      <nav
+        aria-label="Navigasi seluler"
+        className={`lf-mobile-nav liquid-nav md:hidden fixed left-1/2 -translate-x-1/2 z-50 rounded-[1.6rem] px-2 py-1 ${
+          navCompact ? 'lf-mobile-nav--compact' : ''
+        }`}
+      >
         <div className="grid grid-cols-5 items-center">
           {mobileLinks.map(({ path, label, icon: Icon, isFab }) => {
             const active = isPathActive(location.pathname, path);
             if (isFab) {
               return (
-                <Link key={path} to={path} className="flex flex-col items-center justify-center relative -top-1">
-                  <motion.span whileTap={{ scale: 0.92 }} className="liquid-primary w-11 h-11 rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] ring-white/70 dark:ring-slate-900/80 shadow-md">
-                    <Icon size={21} strokeWidth={2.2} aria-hidden="true" />
+                <Link
+                  key={path}
+                  to={path}
+                  aria-label="Catat transaksi"
+                  className={`flex flex-col items-center justify-center relative transition-transform duration-200 ${
+                    navCompact ? 'top-0' : '-top-1'
+                  }`}
+                >
+                  <motion.span
+                    whileTap={{ scale: 0.92 }}
+                    className={`liquid-primary rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] shadow-md transition-all duration-200 ${
+                      navCompact ? 'w-10 h-10' : 'w-11 h-11'
+                    } ${
+                      active
+                        ? 'ring-slate-900/40 dark:ring-white/60 scale-[1.04]'
+                        : 'ring-white/70 dark:ring-slate-900/80'
+                    }`}
+                  >
+                    <Icon size={navCompact ? 19 : 21} strokeWidth={2.2} aria-hidden="true" />
                   </motion.span>
-                  <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">{label}</span>
+                  <span className="lf-mobile-nav-label text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
+                    {label}
+                  </span>
                 </Link>
               );
             }
@@ -192,14 +253,25 @@ export default function NavbarV3() {
               <Link
                 key={path}
                 to={path}
-                className={`flex flex-col items-center justify-center py-1 min-w-0 ${
+                className={`relative flex flex-col items-center justify-center py-1 min-w-0 min-h-[44px] ${
                   active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <span className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${active ? 'liquid-nav-pill text-slate-950 dark:text-white' : ''}`}>
-                  <Icon size={18} strokeWidth={active ? 2.1 : 1.8} aria-hidden="true" />
+                {active && (
+                  <motion.span
+                    layoutId="finance-mobile-nav-active-v4"
+                    className="liquid-nav-pill absolute inset-x-1 inset-y-0.5 rounded-2xl"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  />
+                )}
+                <span className="relative z-10 w-8 h-7 rounded-xl flex items-center justify-center">
+                  <Icon size={18} strokeWidth={active ? 2.15 : 1.8} aria-hidden="true" />
                 </span>
-                <span className={`text-[10px] font-medium tracking-tight mt-0.5 ${active ? 'text-slate-950 dark:text-white font-semibold' : ''}`}>
+                <span
+                  className={`lf-mobile-nav-label relative z-10 text-[10px] font-medium tracking-tight mt-0.5 ${
+                    active ? 'text-slate-950 dark:text-white font-semibold' : ''
+                  }`}
+                >
                   {label}
                 </span>
               </Link>

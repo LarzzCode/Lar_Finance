@@ -1,4 +1,4 @@
-import { format, subDays } from 'date-fns';
+import { format, isSameMonth, subDays } from 'date-fns';
 
 export const UI_EVENTS = {
   OPEN_COMMAND_PALETTE: 'larfinance:open-command-palette',
@@ -758,4 +758,201 @@ export function shouldCommitSwipe({
   }
   return null;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Calendar Heatmap & No-Spend Streak Helpers (Feature #3)                    */
+/* -------------------------------------------------------------------------- */
+
+export function getSpendingHeatLevel(expense = 0, maxExpense = 0) {
+  const exp = Number(expense || 0);
+  const max = Number(maxExpense || 0);
+  if (!Number.isFinite(exp) || exp <= 0 || !Number.isFinite(max) || max <= 0) return 0;
+  const ratio = exp / max;
+  if (ratio <= 0.25) return 1;
+  if (ratio <= 0.55) return 2;
+  if (ratio <= 0.82) return 3;
+  return 4;
+}
+
+export function computeCalendarHeatmapStats(
+  days = [],
+  byDay = {},
+  currentDate = new Date(),
+  todayStr = format(new Date(), 'yyyy-MM-dd')
+) {
+  const monthDays = (Array.isArray(days) ? days : [])
+    .filter((day) => day instanceof Date && !Number.isNaN(day.getTime()) && isSameMonth(day, currentDate));
+
+  let maxExpense = 0;
+  for (const day of monthDays) {
+    const key = format(day, 'yyyy-MM-dd');
+    const exp = Number(byDay?.[key]?.expense || 0);
+    if (exp > maxExpense) maxExpense = exp;
+  }
+
+  const levelsByDate = {};
+  let elapsedDays = 0;
+  let noSpendDays = 0;
+  let spendDays = 0;
+  let totalExpense = 0;
+  let runningStreak = 0;
+  let longestNoSpendStreak = 0;
+  let currentNoSpendStreak = 0;
+
+  for (const day of monthDays) {
+    const key = format(day, 'yyyy-MM-dd');
+    const exp = Number(byDay?.[key]?.expense || 0);
+    levelsByDate[key] = getSpendingHeatLevel(exp, maxExpense);
+
+    if (key <= todayStr) {
+      elapsedDays += 1;
+      if (exp <= 0) {
+        noSpendDays += 1;
+        runningStreak += 1;
+        if (runningStreak > longestNoSpendStreak) longestNoSpendStreak = runningStreak;
+      } else {
+        spendDays += 1;
+        totalExpense += exp;
+        runningStreak = 0;
+      }
+      currentNoSpendStreak = runningStreak;
+    }
+  }
+
+  return {
+    maxExpense,
+    levelsByDate,
+    elapsedDays,
+    noSpendDays,
+    spendDays,
+    longestNoSpendStreak,
+    currentNoSpendStreak,
+    avgSpendPerActiveDay: spendDays > 0 ? Math.round(totalExpense / spendDays) : 0,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Planning Hub Live Badges & View Mode Helpers (Feature #5)                  */
+/* -------------------------------------------------------------------------- */
+
+export const PLANNING_VIEW_STORAGE_KEY = 'lar-finance-planning-view';
+
+export function loadPlanningViewMode() {
+  if (typeof window === 'undefined' || !window.localStorage) return 'grid';
+  try {
+    const saved = window.localStorage.getItem(PLANNING_VIEW_STORAGE_KEY);
+    return saved === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+export function savePlanningViewMode(mode) {
+  const normalized = mode === 'list' ? 'list' : 'grid';
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(PLANNING_VIEW_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  return normalized;
+}
+
+export function buildPlanningLiveBadges({
+  budgets = [],
+  monthTx = [],
+  subscriptions = [],
+  unpaidSubscriptionsCount = null,
+  inboxCount = 0,
+  goals = [],
+  debts = [],
+  debtPayments = [],
+  trashCount = 0,
+  sheetsConnected = false,
+} = {}) {
+  const badges = {};
+
+  if (Array.isArray(budgets) && budgets.length > 0) {
+    let overCount = 0;
+    let alertCount = 0;
+    for (const budget of budgets) {
+      const targetAmount = Number(budget?.amount || 0);
+      if (targetAmount <= 0) continue;
+      const spent = (Array.isArray(monthTx) ? monthTx : [])
+        .filter((tx) => tx?.categories?.type !== 'income' && String(tx?.category_id) === String(budget?.category_id))
+        .reduce((sum, tx) => sum + Number(tx?.amount || 0), 0);
+      const pct = (spent / targetAmount) * 100;
+      if (pct >= 100) overCount += 1;
+      else if (pct >= 70) alertCount += 1;
+    }
+
+    if (overCount > 0) {
+      badges['/budget'] = { text: `${overCount} lewat batas`, tone: 'rose' };
+    } else if (alertCount > 0) {
+      badges['/budget'] = { text: `${alertCount} waspada`, tone: 'amber' };
+    } else {
+      badges['/budget'] = { text: `${budgets.length} aman`, tone: 'emerald' };
+    }
+  }
+
+  if (Array.isArray(subscriptions) && subscriptions.length > 0) {
+    const unpaid = unpaidSubscriptionsCount === null
+      ? subscriptions.length
+      : Math.max(0, Number(unpaidSubscriptionsCount) || 0);
+    badges['/subscription'] = unpaid > 0
+      ? { text: `${unpaid} belum bayar`, tone: 'amber' }
+      : { text: 'Lunas semua', tone: 'emerald' };
+  }
+
+  const inboxTotal = Number(inboxCount || 0);
+  if (inboxTotal > 0) {
+    badges['/inbox'] = { text: `${inboxTotal} draft`, tone: 'amber' };
+  }
+
+  if (Array.isArray(goals) && goals.length > 0) {
+    const totalTarget = goals.reduce((sum, g) => sum + Number(g?.target_amount || 0), 0);
+    const totalSaved = goals.reduce((sum, g) => sum + Number(g?.current_amount || 0), 0);
+    if (totalTarget > 0) {
+      const pct = Math.min(100, Math.round((totalSaved / totalTarget) * 100));
+      badges['/savings'] = {
+        text: `${pct}% tercapai`,
+        tone: pct >= 100 ? 'emerald' : 'neutral',
+      };
+    }
+  }
+
+  if (Array.isArray(debts) && debts.length > 0) {
+    let activeCount = 0;
+    let payableActiveCount = 0;
+    for (const debt of debts) {
+      const paid = (Array.isArray(debtPayments) ? debtPayments : [])
+        .filter((p) => String(p?.debt_id) === String(debt?.id))
+        .reduce((sum, p) => sum + Number(p?.amount || 0), 0);
+      const outstanding = Math.max(Number(debt?.original_amount || 0) - paid, 0);
+      if (outstanding > 0) {
+        activeCount += 1;
+        if (debt?.kind === 'payable') payableActiveCount += 1;
+      }
+    }
+    if (activeCount > 0) {
+      badges['/debts'] = {
+        text: `${activeCount} aktif`,
+        tone: payableActiveCount > 0 ? 'rose' : 'neutral',
+      };
+    }
+  }
+
+  const trashTotal = Number(trashCount || 0);
+  if (trashTotal > 0) {
+    badges['/trash'] = { text: `${trashTotal} item`, tone: 'neutral' };
+  }
+
+  if (sheetsConnected) {
+    badges['/sheets'] = { text: 'Tersambung', tone: 'emerald' };
+  }
+
+  return badges;
+}
+
 

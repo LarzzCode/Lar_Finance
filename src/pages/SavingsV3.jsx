@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { rupiah } from '../lib/financeDataV35';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const emptyForm = { name: '', target_amount: '', emoji: '🎯', color: 'indigo', current_amount: 0 };
 const gradients = {
@@ -82,7 +83,14 @@ export default function SavingsV3() {
   };
 
   const remove = async (goal) => {
-    if (!window.confirm(`Hapus target ${goal.name}?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus target "${goal.name}"?`,
+      message: 'Data progres tabungan impian ini akan dihapus dari daftar target.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('goals').delete().eq('id', goal.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Target dihapus');

@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const emptyForm = {
   name: '',
@@ -137,7 +138,14 @@ export default function RecurringV32() {
   };
 
   const remove = async (item) => {
-    if (!window.confirm(`Hapus jadwal rutin “${item.name}”? Transaksi yang sudah pernah dicatat tidak ikut dihapus.`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus jadwal rutin "${item.name}"?`,
+      message: 'Transaksi yang sudah pernah dicatat tidak ikut dihapus.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('recurring_transactions').delete().eq('id', item.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Jadwal rutin dihapus');

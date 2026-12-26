@@ -9,6 +9,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { currentMonthRange, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { isBillPaidInMonth } from '../lib/forecastingV33';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const dueStatus = (dueDate, paid) => {
   if (paid) return { label: 'Lunas', tone: 'emerald' };
@@ -130,7 +131,14 @@ export default function SubscriptionsV3() {
   };
 
   const remove = async (item) => {
-    if (!window.confirm(`Hapus tagihan rutin "${item.name}"? Transaksi pembayaran lama tidak ikut dihapus.`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus tagihan rutin "${item.name}"?`,
+      message: 'Transaksi pembayaran lama yang sudah tercatat tidak ikut dihapus.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('subscriptions').delete().eq('id', item.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Tagihan dihapus');

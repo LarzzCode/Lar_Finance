@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const emptyForm = { item_type: 'asset', name: '', value: '', category: '' };
 
@@ -105,7 +106,14 @@ export default function NetWorthV36() {
   };
 
   const remove = async (item) => {
-    if (!window.confirm(`Hapus “${item.name}” dari Net Worth?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus "${item.name}" dari Net Worth?`,
+      message: 'Item aset atau kewajiban ini akan dihapus dari perhitungan kekayaan bersih.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('net_worth_items').delete().eq('id', item.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Item dihapus');

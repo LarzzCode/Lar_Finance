@@ -4,6 +4,7 @@ import { clearOfflineQueue, getOfflineQueue, syncOfflineQueue } from '../lib/off
 import { clearLocalSheetsConfig } from '../lib/googleSheetsSyncV38';
 import { clearUserIdbReceipts } from '../lib/receiptScannerV38';
 import { clearLocalHabitCaches, clearLocalPresetsCache } from '../lib/habitsAndPresetsV39';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const AuthContext = createContext();
 
@@ -41,8 +42,15 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const signOut = async ({ confirmPrompt = false } = {}) => {
-    if (confirmPrompt && typeof window !== 'undefined') {
-      if (!window.confirm('Yakin ingin keluar dari Lar Finance?')) {
+    if (confirmPrompt) {
+      const ok = await confirmDialog({
+        title: 'Keluar dari Lar Finance?',
+        message: 'Sesi login akan diakhiri dan cache sensitif di perangkat ini dibersihkan tanpa menyentuh database.',
+        confirmLabel: 'Ya, keluar',
+        cancelLabel: 'Batal',
+        tone: 'danger',
+      });
+      if (!ok) {
         return { error: null, cancelled: true };
       }
     }
@@ -59,10 +67,14 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
-      if (pending.length > 0 && typeof window !== 'undefined') {
-        const proceed = window.confirm(
-          `Masih ada ${pending.length} antrean transaksi offline yang belum tersinkron ke server. Jika tetap keluar di perangkat ini, antrean lokal tersebut akan dibersihkan demi keamanan. Tetap keluar?`
-        );
+      if (pending.length > 0) {
+        const proceed = await confirmDialog({
+          title: 'Ada antrean transaksi offline',
+          message: `Masih ada ${pending.length} transaksi offline yang belum tersinkron ke server. Jika tetap keluar di perangkat ini, antrean lokal tersebut akan dibersihkan demi keamanan. Tetap keluar?`,
+          confirmLabel: 'Tetap keluar',
+          cancelLabel: 'Batal',
+          tone: 'warning',
+        });
         if (!proceed) {
           return { error: null, cancelled: true };
         }

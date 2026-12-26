@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories } from '../lib/financeDataV35';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const emptyForm = {
   name: '',
@@ -145,7 +146,14 @@ export default function AutomationRulesV35() {
   };
 
   const remove = async (rule) => {
-    if (!window.confirm(`Hapus rule “${rule.name || rule.match_value}”?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus rule "${rule.name || rule.match_value}"?`,
+      message: 'Aturan kategorisasi otomatis ini akan dihapus. Transaksi lama tidak terpengaruh.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     const { error } = await supabase
       .from('category_rules')

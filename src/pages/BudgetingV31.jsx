@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { currentMonthRange, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const alertMeta = (percent) => {
   if (percent >= 100) return { label: 'Lewat batas', tone: 'bg-rose-500/10 text-rose-500', bar: 'bg-rose-500' };
@@ -77,7 +78,14 @@ export default function BudgetingV31() {
   };
 
   const remove = async (budget) => {
-    if (!window.confirm(`Hapus budget ${budget.categories?.name || ''}?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus budget ${budget.categories?.name || ''}?`,
+      message: 'Batas anggaran kategori ini akan dihapus. Transaksi yang sudah tercatat tidak ikut terhapus.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('budgets').delete().eq('id', budget.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Budget dihapus');

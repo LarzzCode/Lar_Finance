@@ -16,6 +16,7 @@ import PwaInstallPrompt from './components/PwaInstallPrompt';
 import MonthlyBackupReminder from './components/MonthlyBackupReminder';
 import DailyCheckinReminderV39 from './components/DailyCheckinReminderV39';
 import CommandPaletteV40 from './components/CommandPaletteV40';
+import ConfirmSheetV40 from './components/ConfirmSheetV40';
 import MobileGesturesShellV40 from './components/MobileGesturesShellV40';
 import { RouteSkeletonV40 } from './components/GlassSkeletonV40';
 
@@ -234,6 +235,7 @@ export default function App() {
                     },
                   }}
                 />
+                <ConfirmSheetV40 />
 
                 <AppLayout>
                   <AppRoutes />

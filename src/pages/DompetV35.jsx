@@ -25,6 +25,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { confirmDialog } from '../lib/confirmDialogV40';
 import {
   computeWalletAllocations,
   loadWalletStyles,
@@ -257,7 +258,14 @@ export default function DompetV35() {
     if (error) return toast.error(error.message);
     const refs = (txRes.count || 0) + (transferOutRes.count || 0) + (transferInRes.count || 0) + (adjustmentRes.count || 0) + (trashRes.count || 0);
     if (refs > 0) return toast.error(`Dompet masih punya ${refs} histori transaksi/transfer dan tidak bisa dihapus.`);
-    if (!window.confirm(`Hapus dompet "${wallet.name}"?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus dompet "${wallet.name}"?`,
+      message: 'Dompet ini tidak memiliki histori transaksi dan akan dihapus permanen.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error: deleteError } = await supabase.from('wallets').delete().eq('id', wallet.id).eq('user_id', user.id);
     if (deleteError) return toast.error(deleteError.message);
     toast.success('Dompet dihapus');

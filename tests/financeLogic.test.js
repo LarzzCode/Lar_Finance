@@ -45,9 +45,11 @@ import {
   shouldShowDailyReminder,
 } from '../src/lib/habitsAndPresetsV39.js';
 import {
+  buildPlanningLiveBadges,
   buildSevenDaySpendingSeries,
   buildTopExpenseCategories,
   COMMAND_ROUTES,
+  computeCalendarHeatmapStats,
   computeDampedPull,
   computeDampedSwipe,
   computeWalletAllocations,
@@ -55,6 +57,7 @@ import {
   evaluateAmountExpression,
   filterCommandItems,
   getAdjacentMobileTab,
+  getSpendingHeatLevel,
   MOBILE_TAB_ROUTES,
   moveDashboardWidget,
   resolveEffectiveDark,
@@ -955,5 +958,87 @@ describe('Mobile Tab-Swipe & Pull-to-Refresh Helpers', () => {
     assert.equal(shouldCommitSwipe({ dx: 38, durationMs: 75 }), 'prev');
     assert.equal(shouldCommitSwipe({ dx: -40, durationMs: 280 }), null);
     assert.equal(shouldCommitSwipe({ dx: 20, durationMs: 60 }), null);
+  });
+});
+
+describe('Calendar Heatmap & Planning Live Badges (V4.0 Polish)', () => {
+  it('computes spending heat intensity tiers and no-spend streaks only across elapsed days', () => {
+    assert.equal(getSpendingHeatLevel(0, 100000), 0);
+    assert.equal(getSpendingHeatLevel(20000, 100000), 1);
+    assert.equal(getSpendingHeatLevel(50000, 100000), 2);
+    assert.equal(getSpendingHeatLevel(75000, 100000), 3);
+    assert.equal(getSpendingHeatLevel(100000, 100000), 4);
+
+    const currentDate = new Date(2026, 11, 1);
+    const days = [
+      new Date(2026, 10, 30), // outside December
+      new Date(2026, 11, 1),
+      new Date(2026, 11, 2),
+      new Date(2026, 11, 3),
+      new Date(2026, 11, 4),
+      new Date(2026, 11, 5),
+      new Date(2026, 11, 6), // future relative to todayStr
+    ];
+    const byDay = {
+      '2026-12-01': { expense: 0 },
+      '2026-12-02': { expense: 0 },
+      '2026-12-03': { expense: 100000 },
+      '2026-12-04': { expense: 20000 },
+      '2026-12-05': { expense: 0 },
+    };
+
+    const stats = computeCalendarHeatmapStats(days, byDay, currentDate, '2026-12-05');
+    assert.equal(stats.maxExpense, 100000);
+    assert.equal(stats.elapsedDays, 5);
+    assert.equal(stats.noSpendDays, 3);
+    assert.equal(stats.spendDays, 2);
+    assert.equal(stats.longestNoSpendStreak, 2);
+    assert.equal(stats.currentNoSpendStreak, 1);
+    assert.equal(stats.avgSpendPerActiveDay, 60000);
+    assert.equal(stats.levelsByDate['2026-12-03'], 4);
+    assert.equal(stats.levelsByDate['2026-12-04'], 1);
+    assert.equal(stats.levelsByDate['2026-12-05'], 0);
+    assert.equal(stats.levelsByDate['2026-11-30'], undefined);
+  });
+
+  it('builds accurate Planning Hub status badges for budgets, bills, inbox, savings, debts, trash, and sheets', () => {
+    const overBadges = buildPlanningLiveBadges({
+      budgets: [{ category_id: 1, amount: 100000 }, { category_id: 2, amount: 100000 }],
+      monthTx: [
+        { category_id: 1, amount: 120000, categories: { type: 'expense' } },
+        { category_id: 2, amount: 80000, categories: { type: 'expense' } },
+      ],
+      subscriptions: [{ id: 1 }, { id: 2 }],
+      unpaidSubscriptionsCount: 1,
+      inboxCount: 3,
+      goals: [{ current_amount: 640000, target_amount: 1000000 }],
+      debts: [
+        { id: 'd1', kind: 'payable', original_amount: 500000 },
+        { id: 'd2', kind: 'receivable', original_amount: 200000 },
+      ],
+      debtPayments: [
+        { debt_id: 'd1', amount: 100000 },
+        { debt_id: 'd2', amount: 200000 },
+      ],
+      trashCount: 2,
+      sheetsConnected: true,
+    });
+
+    assert.deepEqual(overBadges['/budget'], { text: '1 lewat batas', tone: 'rose' });
+    assert.deepEqual(overBadges['/subscription'], { text: '1 belum bayar', tone: 'amber' });
+    assert.deepEqual(overBadges['/inbox'], { text: '3 draft', tone: 'amber' });
+    assert.deepEqual(overBadges['/savings'], { text: '64% tercapai', tone: 'neutral' });
+    assert.deepEqual(overBadges['/debts'], { text: '1 aktif', tone: 'rose' });
+    assert.deepEqual(overBadges['/trash'], { text: '2 item', tone: 'neutral' });
+    assert.deepEqual(overBadges['/sheets'], { text: 'Tersambung', tone: 'emerald' });
+
+    const safeBadges = buildPlanningLiveBadges({
+      budgets: [{ category_id: 1, amount: 500000 }],
+      monthTx: [{ category_id: 1, amount: 100000, categories: { type: 'expense' } }],
+      subscriptions: [{ id: 1 }],
+      unpaidSubscriptionsCount: 0,
+    });
+    assert.deepEqual(safeBadges['/budget'], { text: '1 aman', tone: 'emerald' });
+    assert.deepEqual(safeBadges['/subscription'], { text: 'Lunas semua', tone: 'emerald' });
   });
 });

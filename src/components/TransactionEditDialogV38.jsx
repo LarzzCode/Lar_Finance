@@ -35,9 +35,12 @@ import {
 } from '../lib/financeDataV35';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { confirmDialog } from '../lib/confirmDialogV40';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
 import LiveCameraModal from './LiveCameraModal';
 import NativeModalDialog from './NativeModalDialog';
+import { showUndoTrashToast } from './UndoTrashToastV40';
 
 const newSplitRow = (categoryId = '', amount = '', label = '') => ({
   id: null,
@@ -473,28 +476,45 @@ export default function TransactionEditDialogV38({
 
   const handleMoveToTrash = async () => {
     if (!transaction || !user) return;
-    const promptText = editingFullSplitGroup && isPartOfSplitGroup
-      ? `Pindahkan seluruh ${siblingSplits.length} pecahan transaksi Split ini ke Trash? Kamu masih bisa memulihkannya selama 30 hari.`
-      : 'Pindahkan transaksi ini ke Trash? Kamu masih bisa memulihkannya selama 30 hari.';
-    if (!window.confirm(promptText)) return;
+    const isFullSplit = editingFullSplitGroup && isPartOfSplitGroup;
+    const ok = await confirmDialog({
+      title: isFullSplit ? `Hapus ${siblingSplits.length} pecahan Split?` : 'Pindahkan ke Trash?',
+      message: isFullSplit
+        ? `Seluruh ${siblingSplits.length} pecahan transaksi Split ini akan dipindahkan ke Trash dan masih bisa dipulihkan selama 30 hari.`
+        : 'Transaksi ini akan dipindahkan ke Trash dan masih bisa dipulihkan selama 30 hari.',
+      confirmLabel: 'Pindahkan',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     setSaving(true);
     try {
-      const targetIds = editingFullSplitGroup && isPartOfSplitGroup
+      const targetIds = isFullSplit
         ? siblingSplits.map((row) => row.id)
         : [transaction.id];
+      const trashIds = [];
       for (const txId of targetIds) {
-        const { error } = await supabase.rpc('trash_transaction', { p_transaction_id: txId });
+        const { data: trashId, error } = await supabase.rpc('trash_transaction', { p_transaction_id: txId });
         if (error) throw error;
+        if (trashId) trashIds.push(trashId);
       }
-      toast.success(
-        targetIds.length > 1
-          ? `${targetIds.length} pecahan transaksi dipindahkan ke Trash`
-          : 'Transaksi dipindahkan ke Trash'
-      );
       triggerAutoSheetsSync(supabase, user);
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
       onSaved();
       onClose();
+      showUndoTrashToast({
+        supabase,
+        user,
+        trashIds,
+        message: targetIds.length > 1
+          ? `${targetIds.length} pecahan dipindahkan ke Trash`
+          : 'Transaksi dipindahkan ke Trash',
+        onRestored: () => {
+          onSaved();
+          dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+        },
+      });
     } catch (err) {
       setFormError(err?.message || 'Gagal memindahkan transaksi ke Trash.');
     } finally {

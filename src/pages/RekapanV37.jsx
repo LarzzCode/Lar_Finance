@@ -48,12 +48,14 @@ import {
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
+import { confirmDialog } from '../lib/confirmDialogV40';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import CategoryIcon from '../components/CategoryIcon';
 import { ReportListSkeletonV40 } from '../components/GlassSkeletonV40';
 import NativeModalDialog from '../components/NativeModalDialog';
 import SwipeableTxRowV40 from '../components/SwipeableTxRowV40';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
+import { showUndoTrashToast } from '../components/UndoTrashToastV40';
 
 const getGroupMeta = (dateString, timeframe) => {
   const d = parseISO(dateString);
@@ -372,12 +374,17 @@ export default function RekapanV37() {
   const handleTrashTx = async (tx) => {
     if (!user?.id || !tx || saving) return;
     const label = tx.description || tx.categories?.name || 'transaksi ini';
-    if (!window.confirm(`Pindahkan "${label}" ke Trash? Kamu bisa memulihkannya selama 30 hari.`)) {
-      return;
-    }
+    const ok = await confirmDialog({
+      title: 'Pindahkan ke Trash?',
+      message: `"${label}" akan dipindahkan ke Trash dan masih bisa dipulihkan selama 30 hari.`,
+      confirmLabel: 'Pindahkan',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     setSaving(true);
-    const { error } = await supabase.rpc('trash_transaction', { p_transaction_id: tx.id });
+    const { data: trashId, error } = await supabase.rpc('trash_transaction', { p_transaction_id: tx.id });
     setSaving(false);
 
     if (error) {
@@ -387,7 +394,13 @@ export default function RekapanV37() {
 
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
-    toast.success('Transaksi dipindahkan ke Trash');
+    showUndoTrashToast({
+      supabase,
+      user,
+      trashIds: trashId ? [trashId] : [],
+      message: 'Transaksi dipindahkan ke Trash',
+      onRestored: () => load({ silent: true }),
+    });
     load({ silent: true });
   };
 

@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { extractTransactionTime, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 export default function TrashV35() {
   const { user } = useAuth();
@@ -44,7 +45,14 @@ export default function TrashV35() {
   };
 
   const permanentlyDelete = async (item) => {
-    if (!window.confirm('Hapus permanen transaksi ini? Setelah ini tidak bisa dipulihkan.')) return;
+    const ok = await confirmDialog({
+      title: 'Hapus permanen transaksi?',
+      message: 'Setelah dihapus permanen dari Trash, transaksi ini tidak dapat dipulihkan lagi.',
+      confirmLabel: 'Hapus permanen',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     setBusyId(item.id);
     const { error } = await supabase

@@ -6,6 +6,7 @@ import { format, differenceInCalendarMonths, parseISO } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { rupiah } from '../lib/financeDataV35';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const emptyFund = { name: '', target_amount: '', target_date: '', emoji: '🎯' };
 
@@ -127,7 +128,14 @@ export default function SinkingFundsV36() {
   };
 
   const remove = async (fund) => {
-    if (!window.confirm(`Hapus sinking fund “${fund.name}” beserta histori setornya?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus sinking fund "${fund.name}"?`,
+      message: 'Sinking fund beserta histori setorannya akan dihapus.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('sinking_funds').delete().eq('id', fund.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Sinking fund dihapus');

@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { confirmDialog } from '../lib/confirmDialogV40';
 
 const emptyDebt = {
   kind: 'payable',
@@ -199,7 +200,14 @@ export default function DebtsV36() {
   };
 
   const remove = async (debt) => {
-    if (!window.confirm(`Hapus catatan ${debt.kind === 'payable' ? 'utang' : 'piutang'} dengan ${debt.counterparty}?`)) return;
+    const ok = await confirmDialog({
+      title: `Hapus ${debt.kind === 'payable' ? 'utang' : 'piutang'} ${debt.counterparty}?`,
+      message: 'Catatan ini akan dihapus dari daftar utang & piutang.',
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const { error } = await supabase.from('debts').delete().eq('id', debt.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Catatan dihapus');
