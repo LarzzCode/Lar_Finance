@@ -19,6 +19,7 @@ import {
   Scale,
   Search,
   SearchCheck,
+  Smartphone,
   Star,
   Tags,
   Target,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { fetchActiveCaptureKey } from '../lib/autoCaptureV41';
 import { currentMonthRange } from '../lib/financeDataV35';
 import { isBillPaidInMonth } from '../lib/forecastingV33';
 import { loadSheetsConfig } from '../lib/googleSheetsSyncV38';
@@ -67,6 +69,7 @@ const sections = [
     title: 'Bikin data makin rapi dan bisa dipercaya',
     description: 'Kurangi salah kategori, transaksi hilang, dan selisih saldo.',
     items: [
+      { title: 'Auto-Capture Bank', description: 'Notifikasi QRIS, VA & transfer bank otomatis masuk Kotak Masuk.', path: '/auto-capture', icon: Smartphone, tone: 'emerald' },
       { title: 'Google Sheets Mirror', description: 'Sinkronkan seluruh histori transaksi ke Google Drive pribadimu.', path: '/sheets', icon: FileSpreadsheet, tone: 'emerald' },
       { title: 'Transaction Inbox', description: 'Catat cepat sementara, rapikan kategori dan dompet belakangan.', path: '/inbox', icon: Inbox, tone: 'slate' },
       { title: 'Auto Categorization', description: 'Rule seperti Pertamina → Bensin untuk isi kategori otomatis.', path: '/rules', icon: WandSparkles, tone: 'sky' },
@@ -176,6 +179,7 @@ export default function PlanningV36() {
       debtRes,
       paymentRes,
       trashRes,
+      captureKeyRes,
     ] = await Promise.all([
       supabase.from('budgets').select('id, amount, category_id').eq('user_id', userId),
       supabase
@@ -190,6 +194,7 @@ export default function PlanningV36() {
       supabase.from('debts').select('id, kind, original_amount').eq('user_id', userId),
       supabase.from('debt_payments').select('debt_id, amount').eq('user_id', userId),
       supabase.from('transaction_trash').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+      fetchActiveCaptureKey(supabase, userId),
     ]);
 
     const monthTx = txRes.data || [];
@@ -197,8 +202,7 @@ export default function PlanningV36() {
     const unpaidSubscriptionsCount = subscriptions.filter((sub) => !isBillPaidInMonth(sub, monthTx)).length;
     const sheetsConfig = loadSheetsConfig(user);
     const sheetsConnected = Boolean(sheetsConfig.webhookUrl && sheetsConfig.lastSyncedAt);
-
-    setLiveBadges(buildPlanningLiveBadges({
+    const baseBadges = buildPlanningLiveBadges({
       budgets: budgetRes.data || [],
       monthTx,
       subscriptions,
@@ -209,7 +213,14 @@ export default function PlanningV36() {
       debtPayments: paymentRes.data || [],
       trashCount: trashRes.count || 0,
       sheetsConnected,
-    }));
+    });
+
+    const activeKey = captureKeyRes.data;
+    baseBadges['/auto-capture'] = activeKey
+      ? { text: `Aktif · ${activeKey.capture_count || 0}×`, tone: 'emerald' }
+      : { text: 'Belum aktif', tone: 'neutral' };
+
+    setLiveBadges(baseBadges);
   }, [userId, user]);
 
   useEffect(() => {
@@ -219,7 +230,11 @@ export default function PlanningV36() {
   useEffect(() => {
     const refresh = () => loadBadges();
     window.addEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
-    return () => window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+    window.addEventListener(UI_EVENTS.INBOX_CHANGED, refresh);
+    return () => {
+      window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+      window.removeEventListener(UI_EVENTS.INBOX_CHANGED, refresh);
+    };
   }, [loadBadges]);
 
   const togglePin = (event, path) => {

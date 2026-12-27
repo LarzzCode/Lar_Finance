@@ -1,9 +1,10 @@
-# Lar Finance V4.0
+# Lar Finance V4.1
 
 Lar Finance is a personal finance web application built with React 19, Vite, Tailwind CSS, and Supabase.
 
 ## Core Features
 
+- **V4.1 Auto-Capture Bank/QRIS & Visual Analytics**: Webhook-backed auto-capture (`/auto-capture`) with per-user hashed `lf_...` capture keys, Supabase Edge Function (`capture-notification`), Indonesian bank/e-wallet parser (QRIS, VA, transfer, OTP/promo noise filter, anti-duplikat), Realtime Beranda queue banner & Quick Confirm Sheet with category icon grid, plus tabbed Visual Analytics Studio on `/rekap` featuring an **Interactive SVG Donut Chart (click-to-filter)** and a **Cashflow Sankey Flow Diagram** (`Sumber Pemasukan → Dompet → Pengeluaran & Sisa`).
 - **V4.0 UI & Power Workflows**: Global Command Palette (`⌘K` / `Ctrl+K`), safe inline expression calculator (`15k+5k`, `×`, `÷`) with quick amount chips on `/input`, customizable Dashboard layout with 7-day sparkline & top category breakdown, Appearance & Liquid Glass Studio (System/Light/Dark, 5 palettes including AMOLED Black, compact density, reduced-blur mode), executive virtual wallet cards with portfolio allocation bar and slide-over mutation drawer, swipeable report rows (Duplicate / Trash), sticky summary bar, animated numbers, and frosted glass shimmer skeletons.
 - **Authentication & Profiles**: Supabase Auth (login, register, password recovery) and per-user profile management with automatic old-avatar storage cleanup.
 - **Multi-Wallet Ledger & Reconciliation**: Real-time balances across cash, bank, and e-wallet accounts, wallet transfers, timestamp-aware balance reconciliation, and per-wallet mutation views.
@@ -26,6 +27,8 @@ Run migrations in chronological order inside `supabase/migrations/`:
 4. `20260921_v35_foundation_trust_automation.sql`
 5. `20260922_v36_life_finance_clarity.sql`
 6. `20261126_v38_receipts_storage.sql` (storage bucket & RLS policies for compressed receipt attachments)
+7. `20261129_v39_harden_private_receipts_and_storage.sql`
+8. `20261228_v41_auto_capture_inbox.sql` (`inbox_capture_keys`, additive `transaction_inbox` fields, Realtime, `confirm_inbox_item` RPC)
 
 See `docs/SECURITY_AUDIT.md` and `supabase/rls_preflight.sql` for RLS audit checks.
 

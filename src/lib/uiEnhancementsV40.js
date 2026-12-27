@@ -3,6 +3,7 @@ import { format, isSameMonth, subDays } from 'date-fns';
 export const UI_EVENTS = {
   OPEN_COMMAND_PALETTE: 'larfinance:open-command-palette',
   TRANSACTIONS_CHANGED: 'larfinance:transactions-changed',
+  INBOX_CHANGED: 'larfinance:inbox-changed',
   APPEARANCE_CHANGED: 'larfinance:appearance-changed',
 };
 
@@ -662,6 +663,7 @@ export const COMMAND_ROUTES = [
   { id: 'route-insights', title: 'Spending Insights', description: 'Deteksi lonjakan pengeluaran dibanding 6 bulan sebelumnya', path: '/insights', group: 'Planning', keywords: ['anomali', 'analisis', 'insight', 'boros'] },
   { id: 'route-wrapped', title: 'Financial Wrapped', description: 'Kilas balik arus kas interaktif dan kartu ringkasan PNG', path: '/wrapped', group: 'Planning', keywords: ['kilas', 'balik', 'review', 'share'] },
   { id: 'route-sheets', title: 'Google Sheets Mirror', description: 'Sinkronisasi histori ke Google Spreadsheet dan 1-click restore', path: '/sheets', group: 'Data Quality', keywords: ['spreadsheet', 'drive', 'sync', 'mirror', 'restore'] },
+  { id: 'route-auto-capture', title: 'Auto-Capture Bank & QRIS', description: 'Tangkap notifikasi bank/e-wallet otomatis ke Kotak Masuk', path: '/auto-capture', group: 'Data Quality', keywords: ['auto', 'notif', 'notifikasi', 'bank', 'qris', 'va', 'shortcut', 'macrodroid', 'webhook'] },
   { id: 'route-inbox', title: 'Transaction Inbox', description: 'Catat cepat sementara untuk dirapikan belakangan', path: '/inbox', group: 'Data Quality', keywords: ['draft', 'draf', 'pending', 'antrean'] },
   { id: 'route-rules', title: 'Auto Categorization', description: 'Aturan otomatis pencocokan kata kunci ke kategori', path: '/rules', group: 'Data Quality', keywords: ['rule', 'aturan', 'auto', 'kategori'] },
   { id: 'route-tags', title: 'Money Tags', description: 'Kelompokkan transaksi dengan tag konteks seperti #motor', path: '/tags', group: 'Data Quality', keywords: ['label', 'tagar', 'hashtag'] },

@@ -44,6 +44,7 @@ const DebtsV36 = lazy(() => import('./pages/DebtsV36'));
 const NetWorthV36 = lazy(() => import('./pages/NetWorthV36'));
 const MoneyTagsV36 = lazy(() => import('./pages/MoneyTagsV36'));
 const InboxV36 = lazy(() => import('./pages/InboxV36'));
+const AutoCaptureV41 = lazy(() => import('./pages/AutoCaptureV41'));
 const FinancialNotesV36 = lazy(() => import('./pages/FinancialNotesV36'));
 const FinancialWrappedV38 = lazy(() => import('./pages/FinancialWrappedV38'));
 const GoogleSheetsSyncV38 = lazy(() => import('./pages/GoogleSheetsSyncV38'));
@@ -58,6 +59,7 @@ const PLANNING_SUBROUTES = [
   '/insights',
   '/wrapped',
   '/sheets',
+  '/auto-capture',
   '/inbox',
   '/rules',
   '/tags',
@@ -110,6 +112,7 @@ function AppRoutes() {
       <Route path="/rules" element={<PrivateRoute><AutomationRulesV35 /></PrivateRoute>} />
       <Route path="/reconcile" element={<PrivateRoute><ReconciliationV35 /></PrivateRoute>} />
       <Route path="/trash" element={<PrivateRoute><TrashV35 /></PrivateRoute>} />
+      <Route path="/auto-capture" element={<PrivateRoute><AutoCaptureV41 /></PrivateRoute>} />
       <Route path="/inbox" element={<PrivateRoute><InboxV36 /></PrivateRoute>} />
       <Route path="/tags" element={<PrivateRoute><MoneyTagsV36 /></PrivateRoute>} />
       <Route path="/sinking-funds" element={<PrivateRoute><SinkingFundsV36 /></PrivateRoute>} />

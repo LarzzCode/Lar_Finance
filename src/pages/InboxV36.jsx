@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Inbox, Plus, Send, Sparkles, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Inbox, Plus, Send, SlidersHorizontal, Smartphone, Sparkles, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { usePrivacy } from '../context/PrivacyContext';
 import { findMatchingRule, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
+import AutoInboxSheetV41 from '../components/AutoInboxSheetV41';
 
 const parseTags = (value) =>
   [...new Set(String(value || '').split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))];
 
 export default function InboxV36() {
   const { user } = useAuth();
+  usePrivacy();
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [wallets, setWallets] = useState([]);
@@ -29,16 +34,19 @@ export default function InboxV36() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [postingId, setPostingId] = useState(null);
+  const [sheetState, setSheetState] = useState({ open: false, item: null });
+
+  const userId = user?.id;
 
   const load = async () => {
-    if (!user) return;
+    if (!userId) return;
     setLoading(true);
 
     const [itemRes, categoryRes, walletRes, ruleRes] = await Promise.all([
-      supabase.from('transaction_inbox').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
-      loadAccessibleCategories(supabase, user.id),
-      supabase.from('wallets').select('id, name').eq('user_id', user.id).order('name'),
-      supabase.from('category_rules').select('*').eq('user_id', user.id).eq('is_active', true).order('priority'),
+      supabase.from('transaction_inbox').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+      loadAccessibleCategories(supabase, userId),
+      supabase.from('wallets').select('id, name').eq('user_id', userId).order('name'),
+      supabase.from('category_rules').select('*').eq('user_id', userId).eq('is_active', true).order('priority'),
     ]);
 
     const error = itemRes.error || categoryRes.error || walletRes.error || ruleRes.error;
@@ -67,7 +75,13 @@ export default function InboxV36() {
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [user]);
+  useEffect(() => { load(); }, [userId]);
+
+  useEffect(() => {
+    const refresh = () => load();
+    window.addEventListener(UI_EVENTS.INBOX_CHANGED, refresh);
+    return () => window.removeEventListener(UI_EVENTS.INBOX_CHANGED, refresh);
+  }, [userId]);
 
   const previewRule = useMemo(
     () => findMatchingRule(rules, { type: form.type, description: form.description }),
@@ -138,6 +152,7 @@ export default function InboxV36() {
     }
 
     toast.success('Masuk ke Transaction Inbox');
+    dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
     resetForm();
     load();
   };
@@ -148,7 +163,7 @@ export default function InboxV36() {
     if (!selected.wallet_id) return toast.error('Pilih dompet');
 
     setPostingId(item.id);
-    const { error } = await supabase.rpc('post_inbox_item', {
+    const { error } = await supabase.rpc('confirm_inbox_item', {
       p_item_id: item.id,
       p_category_id: Number(selected.category_id),
       p_wallet_id: selected.wallet_id,
@@ -159,6 +174,8 @@ export default function InboxV36() {
 
     toast.success('Transaksi dipindahkan dari Inbox ke cashflow');
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
     load();
   };
 
@@ -174,18 +191,28 @@ export default function InboxV36() {
     const { error } = await supabase.from('transaction_inbox').delete().eq('id', item.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
     toast.success('Draft dibuang');
+    dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
     load();
   };
 
   return (
     <main className="min-h-screen pb-32 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
       <div className="max-w-6xl mx-auto px-4 md:px-8">
-        <header className="mb-8 max-w-3xl">
-          <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-300 mb-2"><Inbox size={16}/><span className="text-[10px] uppercase tracking-[0.16em]">Organization / Inbox</span></div>
-          <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Catat cepat, rapikan belakangan</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-            Inbox cocok saat buru-buru atau susah sinyal. Draft di sini belum memengaruhi saldo sampai kamu menekan “Masukkan ke cashflow”.
-          </p>
+        <header className="mb-8 flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+          <div className="max-w-3xl">
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 mb-2"><Inbox size={16} aria-hidden="true" /><span className="text-[10px] uppercase tracking-[0.16em]">Organization / Inbox</span></div>
+            <h1 className="text-[2rem] md:text-[2.7rem] font-semibold tracking-[-0.04em]">Catat cepat, rapikan belakangan</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
+              Antrean dari manual maupun notifikasi otomatis bank/QRIS. Draft di sini belum memengaruhi saldo sampai kamu mengonfirmasinya.
+            </p>
+          </div>
+          <Link
+            to="/auto-capture"
+            className="liquid-primary min-h-[44px] self-start md:self-auto px-4 py-2.5 rounded-2xl text-white text-xs font-semibold inline-flex items-center gap-2 shrink-0"
+          >
+            <Smartphone size={15} aria-hidden="true" />
+            <span>Atur Auto-Capture HP</span>
+          </Link>
         </header>
 
         <section className="grid lg:grid-cols-[.78fr_1.22fr] gap-5 items-start">
@@ -201,31 +228,48 @@ export default function InboxV36() {
             <input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="Tag opsional: motor, kuliah" className="w-full rounded-2xl px-4 py-4 outline-none" />
 
             {previewRule && (
-              <div className="rounded-2xl bg-indigo-500/[.07] p-4 flex gap-3">
-                <Sparkles size={16} className="text-indigo-500 shrink-0" />
+              <div className="rounded-2xl bg-emerald-500/[.08] p-4 flex gap-3">
+                <Sparkles size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                 <div><p className="text-xs font-medium">Rule cocok</p><p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{previewRule.name || previewRule.match_value} akan dijadikan saran saat review.</p></div>
               </div>
             )}
 
-            <button disabled={saving} className="liquid-primary w-full h-12 rounded-2xl text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"><Plus size={16} />{saving ? 'Menyimpan…' : 'Simpan ke Inbox'}</button>
+            <button disabled={saving} className="liquid-primary w-full h-12 rounded-2xl text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"><Plus size={16} aria-hidden="true" />{saving ? 'Menyimpan…' : 'Simpan ke Inbox'}</button>
           </form>
 
           <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-            <div className="flex items-center justify-between gap-4 mb-5"><div><p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Pending</p><h2 className="text-xl font-semibold mt-1">{items.length} perlu direview</h2></div><Inbox size={19} className="text-indigo-500" /></div>
+            <div className="flex items-center justify-between gap-4 mb-5"><div><p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">Pending</p><h2 className="text-xl font-semibold mt-1">{items.length} perlu direview</h2></div><Inbox size={19} className="text-slate-600 dark:text-slate-300" aria-hidden="true" /></div>
 
             {loading ? (
               <div className="space-y-3">{[1, 2, 3].map((item) => <div key={item} className="h-36 rounded-2xl bg-white/35 dark:bg-white/[.04] animate-pulse" />)}</div>
             ) : !items.length ? (
-              <div className="py-16 text-center"><Inbox size={28} className="mx-auto text-slate-300 mb-3" /><p className="font-medium">Inbox kosong</p><p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Semua draft sudah dirapikan.</p></div>
+              <div className="py-16 text-center"><Inbox size={28} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" aria-hidden="true" /><p className="font-medium">Inbox kosong</p><p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Semua draft sudah dirapikan.</p></div>
             ) : (
               <div className="space-y-3">
                 {items.map((item) => {
                   const selected = selections[item.id] || {};
                   const itemCategories = categories.filter((cat) => cat.type === item.type);
+                  const visibleTags = (item.tags || []).filter((tag) => !String(tag).startsWith('time:'));
                   return (
                     <article key={item.id} className="rounded-[1.8rem] bg-white/30 dark:bg-white/[.03] border border-white/55 dark:border-white/10 p-4 md:p-5">
                       <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0"><p className="text-sm font-medium truncate">{item.description || (item.type === 'income' ? 'Pemasukan' : 'Pengeluaran')}</p><p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{item.transaction_date}{(item.tags || []).length ? ` · ${item.tags.map((tag) => `#${tag}`).join(' ')}` : ''}</p></div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            {item.source_app && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-900/[0.06] dark:bg-white/[0.09] text-slate-700 dark:text-slate-200">
+                                <Smartphone size={10} aria-hidden="true" />
+                                {item.source_app}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              {item.transaction_date}{visibleTags.length ? ` · ${visibleTags.map((tag) => `#${tag}`).join(' ')}` : ''}
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold truncate">{item.description || (item.type === 'income' ? 'Pemasukan' : 'Pengeluaran')}</p>
+                          {item.raw_body && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{item.raw_body}</p>
+                          )}
+                        </div>
                         <p className={`lf-money text-lg font-semibold whitespace-nowrap ${item.type === 'income' ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>{item.type === 'income' ? '+' : '-'}{rupiah(item.amount)}</p>
                       </div>
 
@@ -234,9 +278,17 @@ export default function InboxV36() {
                         <select value={selected.wallet_id || ''} onChange={(e) => setSelections({ ...selections, [item.id]: { ...selected, wallet_id: e.target.value } })} className="min-w-0 rounded-xl px-3 py-3 text-xs font-medium outline-none"><option value="">Pilih dompet</option>{wallets.map((wallet) => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</select>
                       </div>
 
-                      <div className="grid grid-cols-[1fr_auto] gap-2 mt-3">
-                        <button disabled={postingId === item.id || !selected.category_id || !selected.wallet_id} onClick={() => post(item)} className="h-11 rounded-xl bg-indigo-500 text-white text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-35"><Send size={14} />{postingId === item.id ? 'Memposting…' : 'Masukkan ke cashflow'}</button>
-                        <button onClick={() => remove(item)} className="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center" aria-label="Hapus draft"><Trash2 size={14} /></button>
+                      <div className="grid grid-cols-[1fr_auto_auto] gap-2 mt-3">
+                        <button disabled={postingId === item.id || !selected.category_id || !selected.wallet_id} onClick={() => post(item)} className="liquid-primary h-11 rounded-xl text-white text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-35"><Send size={14} aria-hidden="true" />{postingId === item.id ? 'Memposting…' : 'Masukkan ke cashflow'}</button>
+                        <button
+                          type="button"
+                          onClick={() => setSheetState({ open: true, item })}
+                          className="h-11 px-3 rounded-xl liquid-nav-pill text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <SlidersHorizontal size={13} aria-hidden="true" />
+                          <span className="hidden sm:inline">Catat & Edit</span>
+                        </button>
+                        <button type="button" onClick={() => remove(item)} className="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center" aria-label="Hapus draft"><Trash2 size={14} aria-hidden="true" /></button>
                       </div>
                     </article>
                   );
@@ -246,6 +298,17 @@ export default function InboxV36() {
           </div>
         </section>
       </div>
+
+      <AutoInboxSheetV41
+        open={sheetState.open}
+        onClose={() => setSheetState({ open: false, item: null })}
+        items={items}
+        wallets={wallets}
+        categories={categories}
+        user={user}
+        initialItem={sheetState.item}
+        onChanged={load}
+      />
     </main>
   );
 }

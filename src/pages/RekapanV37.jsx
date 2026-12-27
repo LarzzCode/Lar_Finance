@@ -18,6 +18,7 @@ import {
   Filter,
   Layers,
   Moon,
+  PieChart,
   ReceiptText,
   RotateCcw,
   Search,
@@ -25,6 +26,7 @@ import {
   Sun,
   Upload,
   WalletCards,
+  Workflow,
   X,
 } from 'lucide-react';
 import { endOfMonth, endOfWeek, format, parseISO, startOfMonth, startOfWeek, subDays } from 'date-fns';
@@ -50,8 +52,10 @@ import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
+import CashflowSankeyV41 from '../components/CashflowSankeyV41';
 import CategoryIcon from '../components/CategoryIcon';
 import { ReportListSkeletonV40 } from '../components/GlassSkeletonV40';
+import InteractiveDonutChartV41 from '../components/InteractiveDonutChartV41';
 import NativeModalDialog from '../components/NativeModalDialog';
 import SwipeableTxRowV40 from '../components/SwipeableTxRowV40';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
@@ -135,13 +139,38 @@ export default function RekapanV37() {
   const [selected, setSelected] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [showCharts, setShowCharts] = useState(false);
+  const [showCharts, setShowCharts] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('lar-finance-rekap-show-charts');
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  });
+  const [chartTab, setChartTab] = useState('donut'); // 'donut' | 'sankey' | 'rhythm'
+  const [donutMode, setDonutMode] = useState('expense'); // 'expense' | 'income'
+  const [categoryFilter, setCategoryFilter] = useState(null); // { name, type, id } | null
   const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
+
+  const toggleShowCharts = () => {
+    setShowCharts((curr) => {
+      const next = !curr;
+      try {
+        window.localStorage.setItem('lar-finance-rekap-show-charts', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const resetAllFilters = () => {
     setTimeframe('month');
     setTypeFilter('all');
     setWalletFilter('all');
+    setCategoryFilter(null);
     setDateFrom('');
     setDateTo('');
     setActivePreset('all');
@@ -176,6 +205,13 @@ export default function RekapanV37() {
         clear: () => changeWalletFilter('all'),
       });
     }
+    if (categoryFilter?.name) {
+      chips.push({
+        key: 'category',
+        label: `Kategori: ${categoryFilter.name}`,
+        clear: () => setCategoryFilter(null),
+      });
+    }
     if (activePreset !== 'all' || dateFrom || dateTo) {
       const presetNames = {
         '7d': '7 Hari Terakhir',
@@ -196,7 +232,7 @@ export default function RekapanV37() {
       });
     }
     return chips;
-  }, [timeframe, typeFilter, walletFilter, wallets, activePreset, dateFrom, dateTo]);
+  }, [timeframe, typeFilter, walletFilter, wallets, categoryFilter, activePreset, dateFrom, dateTo]);
 
   const openReceiptViewer = async (tx) => {
     const ref = extractReceiptRef(tx?.tags);
@@ -407,7 +443,12 @@ export default function RekapanV37() {
   // Reset to first page when filtering or searching
   useEffect(() => {
     setPage(1);
-  }, [query, timeframe, typeFilter, walletFilter, dateFrom, dateTo]);
+  }, [query, timeframe, typeFilter, walletFilter, categoryFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (typeFilter === 'income') setDonutMode('income');
+    else if (typeFilter === 'expense') setDonutMode('expense');
+  }, [typeFilter]);
 
   const effectiveRange = useMemo(() => {
     if (dateFrom && dateTo && dateFrom > dateTo) {
@@ -416,7 +457,7 @@ export default function RekapanV37() {
     return { from: dateFrom, to: dateTo };
   }, [dateFrom, dateTo]);
 
-  const filtered = useMemo(() => {
+  const baseFiltered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return transactions.filter((tx) => {
       const isIncome = tx.categories?.type === 'income';
@@ -436,6 +477,16 @@ export default function RekapanV37() {
       );
     });
   }, [transactions, query, typeFilter, walletFilter, effectiveRange]);
+
+  const filtered = useMemo(() => {
+    if (!categoryFilter?.name) return baseFiltered;
+    return baseFiltered.filter((tx) => {
+      const catName = String(tx.categories?.name || 'Lainnya').trim() || 'Lainnya';
+      const txType = tx.categories?.type === 'income' ? 'income' : 'expense';
+      if (categoryFilter.type && txType !== categoryFilter.type) return false;
+      return catName === categoryFilter.name;
+    });
+  }, [baseFiltered, categoryFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
 
@@ -833,16 +884,16 @@ export default function RekapanV37() {
 
               <button
                 type="button"
-                onClick={() => setShowCharts((curr) => !curr)}
+                onClick={toggleShowCharts}
                 aria-expanded={showCharts}
                 className={`min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition ${
                   showCharts
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'liquid-primary text-white shadow-sm'
                     : 'liquid-nav-pill text-slate-700 dark:text-slate-200'
                 }`}
               >
-                <BarChart3 size={15} aria-hidden="true" />
-                <span>{showCharts ? 'Tutup grafik' : 'Lihat grafik'}</span>
+                <PieChart size={15} aria-hidden="true" />
+                <span>{showCharts ? 'Tutup visual' : 'Grafik & Sankey'}</span>
               </button>
             </div>
           </div>
@@ -1039,106 +1090,173 @@ export default function RekapanV37() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.16 }}
               className="mb-5 space-y-3"
+              aria-label="Visualisasi analitik laporan"
             >
-              <div className="flex items-center justify-between px-1">
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Visualisasi kategori & ritme arus kas
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+                <div className="inline-flex liquid-nav-pill rounded-2xl p-1 gap-1 overflow-x-auto max-w-full" data-no-tab-swipe="true">
+                  {[
+                    { key: 'donut', label: 'Donat Interaktif', icon: PieChart },
+                    { key: 'sankey', label: 'Aliran Uang (Sankey)', icon: Workflow },
+                    { key: 'rhythm', label: 'Ritme Arus Kas', icon: BarChart3 },
+                  ].map(({ key, label, icon: Icon }) => {
+                    const active = chartTab === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setChartTab(key)}
+                        className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition ${
+                          active
+                            ? 'liquid-primary text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Icon size={14} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setShowCharts(false)}
-                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-300"
+                  onClick={toggleShowCharts}
+                  className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:underline"
                 >
-                  Sembunyikan grafik
+                  Sembunyikan visual
                 </button>
               </div>
 
-              <div className="grid lg:grid-cols-[.76fr_1.24fr] gap-5">
-                <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-                  <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">{categoryRankings.title}</p>
-                  <h2 className="text-lg md:text-xl font-semibold mt-1 mb-5">Terbesar di histori</h2>
+              {chartTab === 'donut' && (
+                <InteractiveDonutChartV41
+                  transactions={baseFiltered}
+                  mode={donutMode}
+                  onModeChange={(nextMode) => {
+                    setDonutMode(nextMode);
+                    if (categoryFilter && categoryFilter.type !== nextMode) {
+                      setCategoryFilter(null);
+                    }
+                  }}
+                  selectedCategoryName={categoryFilter?.type === donutMode ? categoryFilter.name : ''}
+                  onSelectCategory={(nextCat) => {
+                    setCategoryFilter(nextCat);
+                    if (nextCat) {
+                      toast.success(`Difilter ke kategori "${nextCat.name}"`, { id: 'rekap-cat-filter' });
+                    }
+                  }}
+                  allowModeToggle={typeFilter === 'all'}
+                />
+              )}
 
-                  {categoryRankings.items.length ? (
-                    <div className="space-y-4">
-                      {categoryRankings.items.slice(0, 7).map((item, index) => {
-                        const percent = categoryRankings.total > 0 ? (item.value / categoryRankings.total) * 100 : 0;
-                        return (
-                          <div key={item.name}>
-                            <div className="flex items-center justify-between gap-3 text-sm">
-                              <span className="font-medium text-slate-600 dark:text-slate-300 truncate">{index + 1}. {item.name}</span>
-                              <span className="font-semibold lf-money">{rupiah(item.value)}</span>
-                            </div>
-                            <div className="mt-2 h-1.5 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${typeFilter === 'income' ? 'bg-emerald-500' : 'bg-slate-800 dark:bg-slate-200'}`}
-                                style={{ width: `${Math.min(percent, 100)}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="py-14 text-center text-sm text-slate-400">
-                      {typeFilter === 'income' ? 'Belum ada data pemasukan.' : 'Belum ada data pengeluaran.'}
-                    </div>
-                  )}
-                </div>
+              {chartTab === 'sankey' && (
+                <CashflowSankeyV41
+                  transactions={baseFiltered}
+                  activeWalletId={walletFilter}
+                  activeCategoryName={categoryFilter?.name || ''}
+                  onFilterWallet={(nextWallet) => {
+                    changeWalletFilter(nextWallet);
+                    if (nextWallet !== 'all') {
+                      const name = wallets.find((w) => String(w.id) === String(nextWallet))?.name || 'dompet';
+                      toast.success(`Difilter ke dompet "${name}"`, { id: 'rekap-wallet-filter' });
+                    }
+                  }}
+                  onFilterCategory={(nextCat) => {
+                    setCategoryFilter(nextCat);
+                    if (nextCat) {
+                      toast.success(`Difilter ke kategori "${nextCat.name}"`, { id: 'rekap-cat-filter' });
+                    }
+                  }}
+                />
+              )}
 
-                <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
-                  <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">
-                    {timeframe === 'day' ? 'Daily rhythm' : timeframe === 'week' ? 'Weekly rhythm' : 'Monthly rhythm'}
-                  </p>
-                  <h2 className="text-lg md:text-xl font-semibold mt-1">
-                    Arus kas {timeframe === 'day' ? 'per hari' : timeframe === 'week' ? 'per minggu' : 'per bulan'}
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-1 mb-6">
-                    Visualisasi ritme arus kas {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}, dengan total utama tetap kumulatif.
-                  </p>
+              {chartTab === 'rhythm' && (
+                <div className="grid lg:grid-cols-[.76fr_1.24fr] gap-5">
+                  <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
+                    <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">{categoryRankings.title}</p>
+                    <h2 className="text-lg md:text-xl font-semibold mt-1 mb-5">Terbesar di histori</h2>
 
-                  <div className="space-y-5">
-                    {rhythmGroups.map((group) => (
-                      <div key={group.key}>
-                        <div className="flex items-center justify-between gap-3 mb-2">
-                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate capitalize">{group.label}</span>
-                          <span className={`text-xs font-medium lf-money shrink-0 ${group.net < 0 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-300'}`}>
-                            Net {group.net >= 0 ? '+' : ''}{rupiah(group.net)}
-                          </span>
-                        </div>
-
-                        <div className="space-y-2">
-                          {(typeFilter === 'all' || typeFilter === 'income') && (
-                            <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-                              <span className="text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Masuk</span>
-                              <div className="h-2 rounded-full bg-emerald-500/10 overflow-hidden">
+                    {categoryRankings.items.length ? (
+                      <div className="space-y-4">
+                        {categoryRankings.items.slice(0, 7).map((item, index) => {
+                          const percent = categoryRankings.total > 0 ? (item.value / categoryRankings.total) * 100 : 0;
+                          return (
+                            <div key={item.name}>
+                              <div className="flex items-center justify-between gap-3 text-sm">
+                                <span className="font-medium text-slate-600 dark:text-slate-300 truncate">{index + 1}. {item.name}</span>
+                                <span className="font-semibold lf-money">{rupiah(item.value)}</span>
+                              </div>
+                              <div className="mt-2 h-1.5 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-emerald-500"
-                                  style={{ width: `${Math.max(group.income ? 4 : 0, (group.income / maxGroup) * 100)}%` }}
+                                  className={`h-full rounded-full ${typeFilter === 'income' ? 'bg-emerald-500' : 'bg-slate-800 dark:bg-slate-200'}`}
+                                  style={{ width: `${Math.min(percent, 100)}%` }}
                                 />
                               </div>
-                              <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.income)}</span>
                             </div>
-                          )}
-                          {(typeFilter === 'all' || typeFilter === 'expense') && (
-                            <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-                              <span className="text-[10px] uppercase tracking-wide text-rose-500">Keluar</span>
-                              <div className="h-2 rounded-full bg-rose-500/10 overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-rose-500"
-                                  style={{ width: `${Math.max(group.expense ? 4 : 0, (group.expense / maxGroup) * 100)}%` }}
-                                />
-                              </div>
-                              <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.expense)}</span>
-                            </div>
-                          )}
-                        </div>
+                          );
+                        })}
                       </div>
-                    ))}
+                    ) : (
+                      <div className="py-14 text-center text-sm text-slate-400">
+                        {typeFilter === 'income' ? 'Belum ada data pemasukan.' : 'Belum ada data pengeluaran.'}
+                      </div>
+                    )}
+                  </div>
 
-                    {!rhythmGroups.length && <div className="py-16 text-center text-sm text-slate-400">Belum ada data.</div>}
+                  <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6">
+                    <p className="text-[10px] uppercase tracking-[0.15em] font-medium text-slate-400">
+                      {timeframe === 'day' ? 'Daily rhythm' : timeframe === 'week' ? 'Weekly rhythm' : 'Monthly rhythm'}
+                    </p>
+                    <h2 className="text-lg md:text-xl font-semibold mt-1">
+                      Arus kas {timeframe === 'day' ? 'per hari' : timeframe === 'week' ? 'per minggu' : 'per bulan'}
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1 mb-6">
+                      Visualisasi ritme arus kas {timeframe === 'day' ? 'harian' : timeframe === 'week' ? 'mingguan' : 'bulanan'}, dengan total utama tetap kumulatif.
+                    </p>
+
+                    <div className="space-y-5">
+                      {rhythmGroups.map((group) => (
+                        <div key={group.key}>
+                          <div className="flex items-center justify-between gap-3 mb-2">
+                            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate capitalize">{group.label}</span>
+                            <span className={`text-xs font-medium lf-money shrink-0 ${group.net < 0 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-300'}`}>
+                              Net {group.net >= 0 ? '+' : ''}{rupiah(group.net)}
+                            </span>
+                          </div>
+
+                          <div className="space-y-2">
+                            {(typeFilter === 'all' || typeFilter === 'income') && (
+                              <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
+                                <span className="text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Masuk</span>
+                                <div className="h-2 rounded-full bg-emerald-500/10 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-emerald-500"
+                                    style={{ width: `${Math.max(group.income ? 4 : 0, (group.income / maxGroup) * 100)}%` }}
+                                  />
+                                </div>
+                                <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.income)}</span>
+                              </div>
+                            )}
+                            {(typeFilter === 'all' || typeFilter === 'expense') && (
+                              <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(76px,auto)] sm:grid-cols-[82px_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
+                                <span className="text-[10px] uppercase tracking-wide text-rose-500">Keluar</span>
+                                <div className="h-2 rounded-full bg-rose-500/10 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-rose-500"
+                                    style={{ width: `${Math.max(group.expense ? 4 : 0, (group.expense / maxGroup) * 100)}%` }}
+                                  />
+                                </div>
+                                <span className="lf-money text-[10px] sm:text-xs font-medium text-right whitespace-nowrap">{rupiah(group.expense)}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      {!rhythmGroups.length && <div className="py-16 text-center text-sm text-slate-400">Belum ada data.</div>}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </motion.section>
           )}
         </AnimatePresence>

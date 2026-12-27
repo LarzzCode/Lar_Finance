@@ -13,6 +13,8 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
+  Smartphone,
+  ChevronRight,
   Sun,
   UserRound,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { fetchActiveCaptureKey } from '../lib/autoCaptureV41';
 import { loadSheetsConfig } from '../lib/googleSheetsSyncV38';
 import { ACCENT_PRESETS } from '../lib/uiEnhancementsV40';
 
@@ -50,17 +53,22 @@ export default function ProfileV3() {
   const [fullName, setFullName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [captureKeyInfo, setCaptureKeyInfo] = useState(null);
 
   useEffect(() => {
     const getProfile = async () => {
       try {
         setLoading(true);
-        const { data, error } = await supabase.from('profiles').select('full_name, avatar_url').eq('id', user.id).single();
-        if (error && error.code !== 'PGRST116') throw error;
-        if (data) {
-          setFullName(data.full_name || '');
-          setAvatarUrl(data.avatar_url || null);
+        const [profileRes, keyRes] = await Promise.all([
+          supabase.from('profiles').select('full_name, avatar_url').eq('id', user.id).single(),
+          fetchActiveCaptureKey(supabase, user.id),
+        ]);
+        if (profileRes.error && profileRes.error.code !== 'PGRST116') throw profileRes.error;
+        if (profileRes.data) {
+          setFullName(profileRes.data.full_name || '');
+          setAvatarUrl(profileRes.data.avatar_url || null);
         }
+        if (!keyRes.error) setCaptureKeyInfo(keyRes.data || null);
       } catch (error) {
         console.error('Profile error:', error.message);
       } finally {
@@ -178,6 +186,36 @@ export default function ProfileV3() {
           </section>
 
           <div className="space-y-5">
+            {/* Auto-Capture Bank / QRIS Entry Card */}
+            <Link
+              to="/auto-capture"
+              className="liquid-nav rounded-[2rem] p-5 sm:p-6 flex items-center justify-between gap-4 hover:bg-white/75 dark:hover:bg-slate-800/70 transition block"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                  captureKeyInfo
+                    ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-900/5 dark:bg-white/[0.07] text-slate-800 dark:text-slate-200'
+                }`}>
+                  <Smartphone size={19} aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                    Pencatatan otomatis dari HP
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {captureKeyInfo
+                      ? `Aktif · ${captureKeyInfo.capture_count || 0} notif diterima`
+                      : 'Tangkap notif QRIS, VA & transfer bank otomatis'}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0">
+                <span className="hidden sm:inline">{captureKeyInfo ? 'Kelola' : 'Atur'}</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </span>
+            </Link>
+
             {/* Appearance & Liquid Glass Studio (Feature 3) */}
             <section className="liquid-nav rounded-[2.3rem] p-6 md:p-8" aria-labelledby="appearance-studio-heading">
               <div className="flex items-start justify-between gap-3 mb-6">

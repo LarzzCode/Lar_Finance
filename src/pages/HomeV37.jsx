@@ -14,6 +14,7 @@ import {
   CircleDollarSign,
   Eye,
   EyeOff,
+  Inbox,
   Moon,
   PiggyBank,
   ReceiptText,
@@ -50,6 +51,7 @@ import {
   UI_EVENTS,
 } from '../lib/uiEnhancementsV40';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
+import AutoInboxSheetV41 from '../components/AutoInboxSheetV41';
 import CategoryIcon from '../components/CategoryIcon';
 import DashboardMiniAnalyticsV40 from '../components/DashboardMiniAnalyticsV40';
 import ForecastSnapshotV33 from '../components/ForecastSnapshotV33';
@@ -86,6 +88,8 @@ export default function HomeV37() {
 
   const [editingTx, setEditingTx] = useState(null);
   const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
+  const [inboxItems, setInboxItems] = useState([]);
+  const [inboxSheetOpen, setInboxSheetOpen] = useState(false);
 
   useEffect(() => {
     setWidgetLayout(loadDashboardLayout(user?.id));
@@ -117,6 +121,7 @@ export default function HomeV37() {
       sinkingRes,
       goalRes,
       ruleRes,
+      inboxRes,
     ] = await Promise.all([
       supabase.from('profiles').select('full_name, avatar_url').eq('id', userId).single(),
       fetchAllUserRows(() =>
@@ -139,6 +144,7 @@ export default function HomeV37() {
       supabase.from('sinking_fund_contributions').select('amount').eq('user_id', userId),
       supabase.from('goals').select('current_amount').eq('user_id', userId),
       supabase.from('category_rules').select('*').eq('user_id', userId).eq('is_active', true).order('priority'),
+      supabase.from('transaction_inbox').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     ]);
 
     if (profileRes.data) setProfile(profileRes.data);
@@ -156,6 +162,7 @@ export default function HomeV37() {
     setRulesList(ruleRes.data || []);
     setBudgets(userBudgets);
     setWalletCount(rawWallets.length);
+    if (!inboxRes.error) setInboxItems(inboxRes.data || []);
 
     const hasForecastError = [txRes, walletRes, transferRes, adjustmentRes, budgetRes, subRes, recurringRes].some((r) => r.error);
     if (!hasForecastError) {
@@ -180,11 +187,47 @@ export default function HomeV37() {
     load();
   }, [load]);
 
+  const reloadInboxOnly = useCallback(async () => {
+    if (!userId) return;
+    const { data, error } = await supabase
+      .from('transaction_inbox')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (!error) setInboxItems(data || []);
+  }, [userId]);
+
   useEffect(() => {
     const refresh = () => load({ silent: true });
     window.addEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
-    return () => window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
-  }, [load]);
+    window.addEventListener(UI_EVENTS.INBOX_CHANGED, reloadInboxOnly);
+    return () => {
+      window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
+      window.removeEventListener(UI_EVENTS.INBOX_CHANGED, reloadInboxOnly);
+    };
+  }, [load, reloadInboxOnly]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    const channel = supabase
+      .channel(`home-inbox-${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transaction_inbox',
+          filter: `user_id=eq.${userId}`,
+        },
+        () => {
+          reloadInboxOnly();
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userId, reloadInboxOnly]);
 
   const openReceiptViewer = async (event, tx) => {
     event.stopPropagation();
@@ -688,6 +731,35 @@ export default function HomeV37() {
           </div>
         </section>
 
+        {inboxItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setInboxSheetOpen(true)}
+            className="w-full text-left liquid-nav rounded-[1.8rem] px-4 py-3.5 sm:px-5 sm:py-4 mb-5 flex items-center justify-between gap-3.5 hover:bg-white/75 dark:hover:bg-slate-800/70 transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-2xl bg-emerald-500/14 text-emerald-700 dark:text-emerald-300 font-semibold text-sm inline-flex items-center justify-center shrink-0 tabular-nums">
+                {inboxItems.length}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {inboxItems.some((item) => item.source_app)
+                    ? 'Transaksi otomatis dari HP'
+                    : 'Transaksi di Kotak Masuk'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  Cek lalu simpan, atau abaikan
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <Inbox size={15} className="hidden sm:block" aria-hidden="true" />
+              <span>Review</span>
+              <ChevronRight size={15} aria-hidden="true" />
+            </span>
+          </button>
+        )}
+
         {/* User-customizable ordered widgets */}
         {widgetLayout.filter((w) => w.visible).map((widget) => renderWidget(widget.id))}
       </div>
@@ -806,6 +878,19 @@ export default function HomeV37() {
           />
         )}
       </NativeModalDialog>
+
+      <AutoInboxSheetV41
+        open={inboxSheetOpen}
+        onClose={() => setInboxSheetOpen(false)}
+        items={inboxItems}
+        wallets={walletsList}
+        categories={categoriesList}
+        user={user}
+        onChanged={() => {
+          reloadInboxOnly();
+          load({ silent: true });
+        }}
+      />
     </main>
   );
 }

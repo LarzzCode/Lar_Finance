@@ -66,6 +66,15 @@ import {
   sanitizeDashboardLayout,
   shouldCommitSwipe,
 } from '../src/lib/uiEnhancementsV40.js';
+import {
+  extractIndonesianAmount,
+  matchWalletForBankApp,
+  parseBankNotification,
+} from '../src/lib/bankNotifParserV41.js';
+import {
+  buildCashflowSankeyData,
+  buildCategoryDonutData,
+} from '../src/lib/visualAnalyticsV41.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -1042,3 +1051,159 @@ describe('Calendar Heatmap & Planning Live Badges (V4.0 Polish)', () => {
     assert.deepEqual(safeBadges['/subscription'], { text: 'Lunas semua', tone: 'emerald' });
   });
 });
+
+describe('Bank Notification Auto-Capture Parser V4.1', () => {
+  it('parses myBCA QRIS payment and ignores ending balance clause', () => {
+    const res = parseBankNotification({
+      app: 'myBCA',
+      title: 'myBCA',
+      body: 'Pembayaran QRIS Rp28.000 ke Kopi Kenangan berhasil. Saldo akhir Rp 5.822.000.',
+      now: new Date('2026-12-27T10:00:00Z'),
+    });
+
+    assert.equal(res.ignored, false);
+    assert.equal(res.type, 'expense');
+    assert.equal(res.amount, 28000);
+    assert.equal(res.description, 'Kopi Kenangan');
+    assert.equal(res.bankLabel, 'BCA');
+    assert.equal(res.methodTag, 'qris');
+    assert.equal(res.transactionDate, '2026-12-27');
+    assert.ok(res.tags.includes('qris'));
+    assert.ok(res.tags.includes('auto'));
+  });
+
+  it('parses Livin Mandiri VA payment without mistaking balance or fee for amount', () => {
+    const amount = extractIndonesianAmount(
+      'Biaya admin Rp 2.500. Pembayaran Virtual Account Tokopedia sebesar Rp 145.000 berhasil. Sisa saldo Rp 2.455.000.'
+    );
+    assert.equal(amount, 145000);
+
+    const parsed = parseBankNotification({
+      app: "Livin' by Mandiri",
+      title: 'Transaksi Berhasil',
+      body: 'Pembayaran Virtual Account Tokopedia sebesar Rp 145.000 berhasil. Sisa saldo Rp 2.455.000.',
+    });
+    assert.equal(parsed.ignored, false);
+    assert.equal(parsed.type, 'expense');
+    assert.equal(parsed.amount, 145000);
+    assert.equal(parsed.description, 'VA Tokopedia');
+    assert.equal(parsed.bankLabel, 'Mandiri');
+    assert.equal(parsed.methodTag, 'va');
+  });
+
+  it('parses incoming transfer with international IDR comma format as income', () => {
+    const parsed = parseBankNotification({
+      app: 'SeaBank',
+      title: 'Dana Masuk',
+      body: 'Transfer masuk IDR 1,500,000.00 dari BUDI SANTOSO berhasil diterima. Saldo sekarang Rp 4.100.000.',
+    });
+    assert.equal(parsed.ignored, false);
+    assert.equal(parsed.type, 'income');
+    assert.equal(parsed.amount, 1500000);
+    assert.equal(parsed.description, 'Transfer dari Budi Santoso');
+    assert.equal(parsed.bankLabel, 'SeaBank');
+  });
+
+  it('filters OTP codes and marketing promos while keeping completed transactions', () => {
+    const otp = parseBankNotification({
+      app: 'myBCA',
+      title: 'Kode OTP',
+      body: 'Jangan bagikan kode verifikasi 123456. Rp 0.',
+    });
+    assert.equal(otp.ignored, true);
+
+    const promo = parseBankNotification({
+      app: 'GoPay',
+      title: 'Promo Spesial!',
+      body: 'Cashback hingga Rp 50.000 pakai voucher GoPay hari ini. Klaim sekarang!',
+    });
+    assert.equal(promo.ignored, true);
+  });
+
+  it('matches wallets accurately and distinguishes blu by BCA Digital vs myBCA', () => {
+    const wallets = [
+      { id: 'w-bca', name: 'BCA Utama' },
+      { id: 'w-blu', name: 'blu by BCA Digital' },
+      { id: 'w-gopay', name: 'GoPay' },
+      { id: 'w-mandiri', name: 'Mandiri Tabungan' },
+    ];
+
+    assert.equal(matchWalletForBankApp(wallets, 'blu by BCA', 'QRIS Rp15.000'), 'w-blu');
+    assert.equal(matchWalletForBankApp(wallets, 'myBCA', 'QRIS Rp28.000'), 'w-bca');
+    assert.equal(matchWalletForBankApp(wallets, 'GoPay', 'Pembayaran Indomaret Rp54.500'), 'w-gopay');
+    assert.equal(matchWalletForBankApp(wallets, "Livin' by Mandiri", 'VA Rp100.000'), 'w-mandiri');
+  });
+});
+
+describe('Visual Analytics V4.1 (Donut & Cashflow Sankey)', () => {
+  it('builds Donut slices summing to 100% with tail rollup and valid SVG paths', () => {
+    const tx = [
+      { amount: 500000, categories: { name: 'Makan', type: 'expense' } },
+      { amount: 250000, categories: { name: 'Transport', type: 'expense' } },
+      { amount: 150000, categories: { name: 'Kopi', type: 'expense' } },
+      { amount: 60000, categories: { name: 'Belanja', type: 'expense' } },
+      { amount: 40000, categories: { name: 'Parkir', type: 'expense' } },
+      { amount: 2000000, categories: { name: 'Gaji', type: 'income' } },
+    ];
+
+    const donut = buildCategoryDonutData(tx, { mode: 'expense', maxSlices: 4 });
+    assert.equal(donut.total, 1000000);
+    assert.equal(donut.count, 5);
+    assert.equal(donut.slices.length, 4);
+    assert.equal(donut.slices[0].name, 'Makan');
+    assert.equal(donut.slices[3].isOther, true);
+    assert.equal(donut.slices[3].amount, 100000);
+
+    const pctSum = donut.slices.reduce((sum, s) => sum + s.percent, 0);
+    assert.ok(Math.abs(pctSum - 100) < 0.001);
+    donut.slices.forEach((slice) => {
+      assert.ok(slice.pathD.startsWith('M ') && slice.pathD.endsWith('Z'));
+    });
+
+    const single = buildCategoryDonutData(
+      [{ amount: 2000000, categories: { name: 'Gaji', type: 'income' } }],
+      { mode: 'income' }
+    );
+    assert.equal(single.slices.length, 1);
+    assert.ok(single.slices[0].pathD.includes('A 86 86'));
+  });
+
+  it('conserves cashflow across Sankey columns for both surplus and deficit periods', () => {
+    // Surplus case: income > expense → creates Sisa / Surplus node
+    const surplusTx = [
+      { amount: 5000000, wallet_id: 'w-bca', wallets: { name: 'BCA' }, categories: { name: 'Gaji', type: 'income' } },
+      { amount: 1500000, wallet_id: 'w-bca', wallets: { name: 'BCA' }, categories: { name: 'Makan', type: 'expense' } },
+      { amount: 500000, wallet_id: 'w-bca', wallets: { name: 'BCA' }, categories: { name: 'Transport', type: 'expense' } },
+    ];
+    const surplus = buildCashflowSankeyData(surplusTx);
+    assert.equal(surplus.isEmpty, false);
+    assert.equal(surplus.totalIncome, 5000000);
+    assert.equal(surplus.totalExpense, 2000000);
+    assert.equal(surplus.net, 3000000);
+    assert.ok(surplus.nodes.some((n) => n.key === '__surplus__' && n.value === 3000000));
+
+    const inSum = surplus.links.filter((l) => l.targetId === 'w:w-bca').reduce((s, l) => s + l.value, 0);
+    const outSum = surplus.links.filter((l) => l.sourceId === 'w:w-bca').reduce((s, l) => s + l.value, 0);
+    assert.equal(inSum, outSum);
+    assert.equal(inSum, 5000000);
+
+    // Deficit case: expense > income → creates Saldo Dompet synthetic source
+    const deficitTx = [
+      { amount: 200000, wallet_id: 'w-gp', wallets: { name: 'GoPay' }, categories: { name: 'Bonus', type: 'income' } },
+      { amount: 700000, wallet_id: 'w-gp', wallets: { name: 'GoPay' }, categories: { name: 'Belanja', type: 'expense' } },
+    ];
+    const deficit = buildCashflowSankeyData(deficitTx);
+    assert.ok(deficit.nodes.some((n) => n.key === '__wallet_balance__' && n.value === 500000));
+    const defIn = deficit.links.filter((l) => l.targetId === 'w:w-gp').reduce((s, l) => s + l.value, 0);
+    const defOut = deficit.links.filter((l) => l.sourceId === 'w:w-gp').reduce((s, l) => s + l.value, 0);
+    assert.equal(defIn, defOut);
+    assert.equal(defIn, 700000);
+    deficit.links.forEach((link) => {
+      assert.ok(link.pathD.startsWith('M ') && link.pathD.endsWith('Z'));
+    });
+
+    // Empty state
+    assert.equal(buildCashflowSankeyData([]).isEmpty, true);
+  });
+});
+

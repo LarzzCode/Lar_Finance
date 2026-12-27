@@ -1,0 +1,237 @@
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+import {
+  findMatchingRule,
+  matchWalletForBankApp,
+  parseBankNotification,
+} from './parser.ts';
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-capture-key',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function formatIdrShort(amount: number, type: 'income' | 'expense'): string {
+  const formatted = new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(amount);
+  return `${type === 'income' ? '+' : '-'}${formatted}`;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  if (req.method !== 'POST') {
+    return jsonResponse({ ok: false, error: 'Gunakan metode POST' }, 405);
+  }
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = await req.json();
+  } catch {
+    return jsonResponse({ ok: false, error: 'Body JSON tidak valid' }, 400);
+  }
+
+  const headerKey = req.headers.get('x-capture-key')?.trim() || '';
+  const authHeader = req.headers.get('authorization')?.trim() || '';
+  const bearerKey = authHeader.toLowerCase().startsWith('bearer lf_')
+    ? authHeader.slice(7).trim()
+    : '';
+  const bodyKey = typeof payload.key === 'string' ? payload.key.trim() : '';
+  const captureKey = bodyKey || headerKey || bearerKey;
+
+  if (!captureKey || !captureKey.startsWith('lf_') || captureKey.length < 16) {
+    return jsonResponse({ ok: false, error: 'Kunci pencatatan tidak valid atau kosong' }, 401);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ ok: false, error: 'Konfigurasi server belum lengkap' }, 500);
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const keyHash = await sha256Hex(captureKey);
+  const { data: keyRow, error: keyErr } = await supabaseAdmin
+    .from('inbox_capture_keys')
+    .select('id, user_id, capture_count, is_active')
+    .eq('key_hash', keyHash)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (keyErr) {
+    console.error('capture-notification key lookup error:', keyErr.message);
+    return jsonResponse({ ok: false, error: 'Gagal memverifikasi kunci' }, 500);
+  }
+
+  if (!keyRow || !keyRow.user_id) {
+    return jsonResponse({ ok: false, error: 'Kunci pencatatan tidak aktif atau salah' }, 401);
+  }
+
+  const app = String(payload.app || payload.source_app || '').slice(0, 100);
+  const title = String(payload.title || '').slice(0, 240);
+  const body = String(payload.body || payload.text || payload.message || '').slice(0, 1500);
+  const dryRun = Boolean(payload.dry_run);
+
+  const now = new Date();
+  const parsed = parseBankNotification({ app, title, body, now });
+
+  if (parsed.ignored || !parsed.amount || !parsed.type || !parsed.description) {
+    return jsonResponse({
+      ok: true,
+      ignored: true,
+      reason: parsed.reason || 'Notifikasi bukan transaksi keuangan',
+    });
+  }
+
+  if (dryRun) {
+    return jsonResponse({
+      ok: true,
+      dry_run: true,
+      parsed: {
+        type: parsed.type,
+        amount: parsed.amount,
+        description: parsed.description,
+        bankLabel: parsed.bankLabel,
+        sourceApp: parsed.sourceApp,
+        tags: parsed.tags,
+        transactionDate: parsed.transactionDate,
+        display: `${parsed.description} · ${formatIdrShort(parsed.amount, parsed.type)}`,
+      },
+    });
+  }
+
+  const userId = String(keyRow.user_id);
+
+  // Deduplicate identical notifications within the same 5-minute window
+  const fiveMinBucket = Math.floor(now.getTime() / (5 * 60 * 1000));
+  const dedupeSource = `${userId}|${parsed.bankKey}|${parsed.type}|${parsed.amount}|${parsed.description.toLowerCase()}|${fiveMinBucket}`;
+  const dedupeHash = await sha256Hex(dedupeSource);
+
+  const [walletRes, ruleRes, categoryRes] = await Promise.all([
+    supabaseAdmin.from('wallets').select('id, name').eq('user_id', userId).order('created_at'),
+    supabaseAdmin
+      .from('category_rules')
+      .select('category_id, wallet_id, match_value, match_operator, transaction_type, priority, is_active')
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .order('priority'),
+    supabaseAdmin
+      .from('categories')
+      .select('id, type')
+      .or(`user_id.eq.${userId},user_id.is.null`),
+  ]);
+
+  const wallets = (walletRes.data || []) as Array<{ id: string; name: string | null }>;
+  const rules = (ruleRes.data || []) as Array<{
+    category_id: number | null;
+    wallet_id: string | null;
+    match_value: string;
+    match_operator: string;
+    transaction_type: string;
+    priority: number;
+    is_active: boolean;
+  }>;
+  const categories = (categoryRes.data || []) as Array<{ id: number; type: string }>;
+
+  const matchedRule = findMatchingRule(rules, {
+    type: parsed.type,
+    description: `${parsed.description} ${title} ${body}`,
+  });
+
+  const matchedWalletId = matchWalletForBankApp(wallets, app || parsed.sourceApp || '', `${title} ${body}`)
+    || (matchedRule?.wallet_id && wallets.some((w) => String(w.id) === String(matchedRule.wallet_id))
+      ? matchedRule.wallet_id
+      : null);
+
+  const matchedCategoryId = matchedRule?.category_id != null
+    && categories.some((c) => Number(c.id) === Number(matchedRule.category_id) && c.type === parsed.type)
+    ? Number(matchedRule.category_id)
+    : null;
+
+  const { data: inserted, error: insertErr } = await supabaseAdmin
+    .from('transaction_inbox')
+    .insert([{
+      user_id: userId,
+      type: parsed.type,
+      amount: parsed.amount,
+      transaction_date: parsed.transactionDate,
+      description: parsed.description,
+      wallet_id: matchedWalletId,
+      suggested_category_id: matchedCategoryId,
+      tags: parsed.tags || ['auto'],
+      source_app: (parsed.sourceApp || app || 'Bank').slice(0, 80),
+      raw_title: title || null,
+      raw_body: body || null,
+      dedupe_hash: dedupeHash,
+      captured_at: now.toISOString(),
+    }])
+    .select('id')
+    .single();
+
+  if (insertErr) {
+    if (insertErr.code === '23505') {
+      return jsonResponse({
+        ok: true,
+        duplicate: true,
+        message: 'Notifikasi serupa baru saja diterima (anti-duplikat)',
+      });
+    }
+    console.error('capture-notification insert error:', insertErr.message);
+    return jsonResponse({ ok: false, error: 'Gagal menyimpan ke Kotak Masuk' }, 500);
+  }
+
+  await supabaseAdmin
+    .from('inbox_capture_keys')
+    .update({
+      last_used_at: now.toISOString(),
+      capture_count: Number(keyRow.capture_count || 0) + 1,
+      updated_at: now.toISOString(),
+    })
+    .eq('id', keyRow.id)
+    .eq('user_id', userId);
+
+  const walletName = wallets.find((w) => String(w.id) === String(matchedWalletId))?.name || null;
+
+  return jsonResponse({
+    ok: true,
+    captured: true,
+    inbox_id: inserted?.id,
+    display: `${parsed.description} · ${formatIdrShort(parsed.amount, parsed.type)}`,
+    parsed: {
+      type: parsed.type,
+      amount: parsed.amount,
+      description: parsed.description,
+      bankLabel: parsed.bankLabel,
+      walletName,
+      tags: parsed.tags,
+    },
+  });
+});
