@@ -219,64 +219,73 @@ export default function NavbarV3() {
         }`}
       >
         <div className="grid grid-cols-5 items-center">
-          {mobileLinks.map(({ path, label, icon: Icon, isFab }) => {
-            const active = isPathActive(location.pathname, path);
-            if (isFab) {
+          {(() => {
+            const currentMobileTabIdx = mobileLinks.findIndex((item) => isPathActive(location.pathname, item.path));
+            return mobileLinks.map(({ path, label, icon: Icon, isFab }, idx) => {
+              const active = isPathActive(location.pathname, path);
+              const navState = currentMobileTabIdx !== -1 && idx !== currentMobileTabIdx
+                ? { tabNavDir: idx > currentMobileTabIdx ? 'next' : 'prev' }
+                : undefined;
+
+              if (isFab) {
+                return (
+                  <Link
+                    key={path}
+                    to={path}
+                    state={navState}
+                    aria-label="Catat transaksi"
+                    className={`flex flex-col items-center justify-center relative transition-transform duration-200 ${
+                      navCompact ? 'top-0' : '-top-1'
+                    }`}
+                  >
+                    <motion.span
+                      whileTap={{ scale: 0.92 }}
+                      className={`liquid-primary rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] shadow-md transition-all duration-200 ${
+                        navCompact ? 'w-10 h-10' : 'w-11 h-11'
+                      } ${
+                        active
+                          ? 'ring-slate-900/40 dark:ring-white/60 scale-[1.04]'
+                          : 'ring-white/70 dark:ring-slate-900/80'
+                      }`}
+                    >
+                      <Icon size={navCompact ? 19 : 21} strokeWidth={2.2} aria-hidden="true" />
+                    </motion.span>
+                    <span className="lf-mobile-nav-label text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
+                      {label}
+                    </span>
+                  </Link>
+                );
+              }
               return (
                 <Link
                   key={path}
                   to={path}
-                  aria-label="Catat transaksi"
-                  className={`flex flex-col items-center justify-center relative transition-transform duration-200 ${
-                    navCompact ? 'top-0' : '-top-1'
+                  state={navState}
+                  className={`relative flex flex-col items-center justify-center py-1 min-w-0 min-h-[44px] ${
+                    active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  <motion.span
-                    whileTap={{ scale: 0.92 }}
-                    className={`liquid-primary rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] shadow-md transition-all duration-200 ${
-                      navCompact ? 'w-10 h-10' : 'w-11 h-11'
-                    } ${
-                      active
-                        ? 'ring-slate-900/40 dark:ring-white/60 scale-[1.04]'
-                        : 'ring-white/70 dark:ring-slate-900/80'
+                  {active && (
+                    <motion.span
+                      layoutId="finance-mobile-nav-active-v4"
+                      className="liquid-nav-pill absolute inset-x-1 inset-y-0.5 rounded-2xl"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }}
+                    />
+                  )}
+                  <span className="relative z-10 w-8 h-7 rounded-xl flex items-center justify-center">
+                    <Icon size={18} strokeWidth={active ? 2.15 : 1.8} aria-hidden="true" />
+                  </span>
+                  <span
+                    className={`lf-mobile-nav-label relative z-10 text-[10px] font-medium tracking-tight mt-0.5 ${
+                      active ? 'text-slate-950 dark:text-white font-semibold' : ''
                     }`}
                   >
-                    <Icon size={navCompact ? 19 : 21} strokeWidth={2.2} aria-hidden="true" />
-                  </motion.span>
-                  <span className="lf-mobile-nav-label text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
                     {label}
                   </span>
                 </Link>
               );
-            }
-            return (
-              <Link
-                key={path}
-                to={path}
-                className={`relative flex flex-col items-center justify-center py-1 min-w-0 min-h-[44px] ${
-                  active ? 'text-slate-950 dark:text-white' : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="finance-mobile-nav-active-v4"
-                    className="liquid-nav-pill absolute inset-x-1 inset-y-0.5 rounded-2xl"
-                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  />
-                )}
-                <span className="relative z-10 w-8 h-7 rounded-xl flex items-center justify-center">
-                  <Icon size={18} strokeWidth={active ? 2.15 : 1.8} aria-hidden="true" />
-                </span>
-                <span
-                  className={`lf-mobile-nav-label relative z-10 text-[10px] font-medium tracking-tight mt-0.5 ${
-                    active ? 'text-slate-950 dark:text-white font-semibold' : ''
-                  }`}
-                >
-                  {label}
-                </span>
-              </Link>
-            );
-          })}
+            });
+          })()}
         </div>
       </nav>
     </>

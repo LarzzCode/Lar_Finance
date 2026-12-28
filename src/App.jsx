@@ -142,7 +142,7 @@ function AppLayout({ children }) {
 
   useEffect(() => {
     if (!swipeDir) return undefined;
-    const timer = window.setTimeout(() => setSwipeDir(null), 240);
+    const timer = window.setTimeout(() => setSwipeDir(null), 360);
     return () => window.clearTimeout(timer);
   }, [location.pathname, swipeDir]);
 
@@ -157,13 +157,15 @@ function AppLayout({ children }) {
     }
   }, [user?.id]);
 
-  const pageInitial = swipeDir
-    ? { opacity: 0.65, x: swipeDir === 'next' ? 32 : -32, y: 0 }
-    : { opacity: 0, x: 0, y: 6 };
+  const activeNavDir = swipeDir || location.state?.tabNavDir || null;
 
-  const pageTransition = swipeDir
-    ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
-    : { duration: 0.16, ease: 'easeOut' };
+  const pageInitial = activeNavDir
+    ? { opacity: 0, x: activeNavDir === 'next' ? 68 : -68, y: 0, scale: 0.98 }
+    : { opacity: 0, x: 0, y: 8, scale: 0.992 };
+
+  const pageTransition = activeNavDir
+    ? { type: 'spring', stiffness: 360, damping: 32, mass: 0.82 }
+    : { duration: 0.2, ease: [0.22, 1, 0.36, 1] };
 
   return (
     <div className="liquid-app">

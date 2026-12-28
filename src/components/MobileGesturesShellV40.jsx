@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react';
+import {
+  BarChart3,
+  CirclePlus,
+  Home,
+  PiggyBank,
+  RefreshCw,
+  WalletCards,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   computeDampedPull,
@@ -16,7 +23,20 @@ const PULL_READY_PX = 64;
 const SETTLE_PULL_PX = 56;
 const EDGE_GUARD_PX = 18;
 const SNAP_TRANSITION = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
-const SWIPE_SNAP_TRANSITION = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+const SWIPE_SNAP_TRANSITION = 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease';
+const SWIPE_COMMIT_TRANSITION = 'transform 115ms cubic-bezier(0.32, 0.72, 0, 1), opacity 115ms ease-out';
+const SWIPE_COMMIT_DURATION_MS = 115;
+
+const RING_RADIUS = 16;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const TAB_ICON_BY_PATH = {
+  '/': Home,
+  '/rekap': BarChart3,
+  '/input': CirclePlus,
+  '/wallet': WalletCards,
+  '/planning': PiggyBank,
+};
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined'
@@ -97,9 +117,11 @@ export default function MobileGesturesShellV40({
   const rafRef = useRef(0);
   const resetTimerRef = useRef(0);
   const reloadTimerRef = useRef(0);
+  const commitTimerRef = useRef(0);
   const pullReadyRef = useRef(false);
   const swipeCommitRef = useRef(false);
   const refreshingRef = useRef(false);
+  const committingSwipeRef = useRef(false);
 
   const gestureRef = useRef({
     active: false,
@@ -159,14 +181,19 @@ export default function MobileGesturesShellV40({
         window.clearTimeout(reloadTimerRef.current);
         reloadTimerRef.current = 0;
       }
+      if (commitTimerRef.current) {
+        window.clearTimeout(commitTimerRef.current);
+        commitTimerRef.current = 0;
+      }
     };
 
-    // Always strip transform & will-change after gestures so position:fixed children never get trapped.
+    // Always strip transform, opacity & will-change after gestures so position:fixed children never get trapped.
     const clearContentTransform = () => {
       const content = contentRef.current;
       if (!content) return;
       content.style.transition = '';
       content.style.transform = '';
+      content.style.opacity = '';
       content.style.willChange = '';
     };
 
@@ -178,7 +205,8 @@ export default function MobileGesturesShellV40({
         return;
       }
       content.style.transition = transitionCss;
-      content.style.transform = 'translate3d(0, 0, 0)';
+      content.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      content.style.opacity = '1';
       if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
       resetTimerRef.current = window.setTimeout(() => {
         clearContentTransform();
@@ -187,7 +215,7 @@ export default function MobileGesturesShellV40({
     };
 
     const onTouchStart = (event) => {
-      if (!isMobileViewport() || refreshingRef.current) return;
+      if (!isMobileViewport() || refreshingRef.current || committingSwipeRef.current) return;
       if (event.touches.length !== 1) return;
 
       clearTimers();
@@ -216,7 +244,7 @@ export default function MobileGesturesShellV40({
 
     const onTouchMove = (event) => {
       const g = gestureRef.current;
-      if (!g.active || refreshingRef.current) return;
+      if (!g.active || refreshingRef.current || committingSwipeRef.current) return;
       if (event.touches.length !== 1) {
         g.active = false;
         g.mode = null;
@@ -244,7 +272,7 @@ export default function MobileGesturesShellV40({
         } else if (!g.blockedSwipe && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.45) {
           g.mode = 'swipe';
           if (contentRef.current && !prefersReducedMotion()) {
-            contentRef.current.style.willChange = 'transform';
+            contentRef.current.style.willChange = 'transform, opacity';
             contentRef.current.style.transition = 'none';
           }
         } else {
@@ -289,13 +317,13 @@ export default function MobileGesturesShellV40({
         event.preventDefault();
         const direction = dx < 0 ? 'next' : 'prev';
         const targetTab = getAdjacentMobileTab(locationPathRef.current, direction);
-        const dampedX = computeDampedSwipe(dx, { hasTarget: Boolean(targetTab) });
+        const dampedX = computeDampedSwipe(dx, { hasTarget: Boolean(targetTab), maxDrag: 132 });
         const progress = targetTab ? Math.min(1, Math.abs(dx) / 68) : 0;
         const willCommit = Boolean(targetTab) && Math.abs(dx) >= 68;
 
         if (willCommit && !swipeCommitRef.current) {
           swipeCommitRef.current = true;
-          tryVibrate(8);
+          tryVibrate(10);
         } else if (!willCommit && swipeCommitRef.current) {
           swipeCommitRef.current = false;
         }
@@ -304,7 +332,15 @@ export default function MobileGesturesShellV40({
         rafRef.current = window.requestAnimationFrame(() => {
           rafRef.current = 0;
           if (contentRef.current && !prefersReducedMotion()) {
-            contentRef.current.style.transform = `translate3d(${dampedX}px, 0, 0)`;
+            if (targetTab) {
+              const scale = 1 - progress * 0.032;
+              const opacity = 1 - progress * 0.16;
+              contentRef.current.style.transform = `translate3d(${dampedX}px, 0, 0) scale(${scale.toFixed(4)})`;
+              contentRef.current.style.opacity = opacity.toFixed(3);
+            } else {
+              contentRef.current.style.transform = `translate3d(${dampedX}px, 0, 0)`;
+              contentRef.current.style.opacity = '1';
+            }
           }
           setSwipePreview({
             active: true,
@@ -373,15 +409,34 @@ export default function MobileGesturesShellV40({
         setSwipePreview({ active: false, direction: null, targetTab: null, progress: 0, willCommit: false });
         swipeCommitRef.current = false;
 
-        if (targetTab) {
-          clearContentTransform();
-          if (typeof onSwipeNavigateRef.current === 'function') {
-            onSwipeNavigateRef.current(commitDir);
+        if (!isCancel && targetTab) {
+          if (!prefersReducedMotion() && contentRef.current) {
+            committingSwipeRef.current = true;
+            const exitX = commitDir === 'next' ? -78 : 78;
+            contentRef.current.style.transition = SWIPE_COMMIT_TRANSITION;
+            contentRef.current.style.transform = `translate3d(${exitX}px, 0, 0) scale(0.955)`;
+            contentRef.current.style.opacity = '0';
+
+            commitTimerRef.current = window.setTimeout(() => {
+              commitTimerRef.current = 0;
+              committingSwipeRef.current = false;
+              if (typeof onSwipeNavigateRef.current === 'function') {
+                onSwipeNavigateRef.current(commitDir);
+              }
+              navigateRef.current(targetTab.path);
+              window.scrollTo({ top: 0, behavior: 'auto' });
+              clearContentTransform();
+            }, SWIPE_COMMIT_DURATION_MS);
+          } else {
+            clearContentTransform();
+            if (typeof onSwipeNavigateRef.current === 'function') {
+              onSwipeNavigateRef.current(commitDir);
+            }
+            navigateRef.current(targetTab.path);
+            window.scrollTo({ top: 0, behavior: 'auto' });
           }
-          navigateRef.current(targetTab.path);
-          window.scrollTo({ top: 0, behavior: 'auto' });
         } else {
-          springReset(SWIPE_SNAP_TRANSITION, 250);
+          springReset(SWIPE_SNAP_TRANSITION, 290);
         }
       }
     };
@@ -401,6 +456,7 @@ export default function MobileGesturesShellV40({
       el.removeEventListener('touchcancel', onTouchCancel);
       clearPendingRaf();
       clearTimers();
+      committingSwipeRef.current = false;
       clearContentTransform();
     };
   }, [enableTabSwipe, enablePullRefresh]);
@@ -412,6 +468,20 @@ export default function MobileGesturesShellV40({
     : pullState.ready
       ? 'Lepas untuk segarkan'
       : 'Tarik untuk segarkan';
+
+  const TargetIcon = swipePreview.targetTab
+    ? (TAB_ICON_BY_PATH[swipePreview.targetTab.path] || Home)
+    : Home;
+  const targetIndex = swipePreview.targetTab
+    ? MOBILE_TAB_ROUTES.findIndex((tab) => tab.path === swipePreview.targetTab.path)
+    : -1;
+  const peekOffsetX = swipePreview.direction === 'next'
+    ? Math.round((1 - swipePreview.progress) * 34)
+    : -Math.round((1 - swipePreview.progress) * 34);
+  const peekScale = swipePreview.willCommit
+    ? 1.05
+    : 0.9 + Math.min(0.1, swipePreview.progress * 0.1);
+  const ringOffset = RING_CIRCUMFERENCE * (1 - swipePreview.progress);
 
   return (
     <div ref={shellRef} className="relative">
@@ -443,29 +513,94 @@ export default function MobileGesturesShellV40({
         </div>
       )}
 
-      {/* Mobile Edge Tab-Swipe Preview Pill */}
+      {/* Subtle Edge Depth Vignette during Swipe */}
       {swipePreview.active && swipePreview.targetTab && (
         <div
           aria-hidden="true"
-          className={`md:hidden pointer-events-none fixed top-1/2 -translate-y-1/2 z-[65] ${
+          className={`md:hidden pointer-events-none fixed inset-y-0 z-[60] w-14 ${
+            swipePreview.direction === 'next' ? 'right-0' : 'left-0'
+          }`}
+          style={{
+            opacity: swipePreview.progress * 0.28,
+            background: swipePreview.direction === 'next'
+              ? 'linear-gradient(to left, rgba(2, 6, 23, 0.48), transparent)'
+              : 'linear-gradient(to right, rgba(2, 6, 23, 0.48), transparent)',
+          }}
+        />
+      )}
+
+      {/* iOS Frosted Edge Peek Card with Progress Ring & 5-Dot Tab Rail */}
+      {swipePreview.active && swipePreview.targetTab && (
+        <div
+          aria-hidden="true"
+          className={`md:hidden pointer-events-none fixed top-1/2 z-[65] ${
             swipePreview.direction === 'next' ? 'right-3' : 'left-3'
           }`}
           style={{
-            opacity: Math.max(0.35, Math.min(1, swipePreview.progress * 1.15)),
-            transform: `translate3d(0, -50%, 0) scale(${0.92 + Math.min(0.08, swipePreview.progress * 0.08)})`,
-            transition: 'background-color 140ms ease, color 140ms ease',
+            opacity: Math.max(0.25, Math.min(1, swipePreview.progress * 1.2)),
+            transform: `translate3d(${peekOffsetX}px, -50%, 0) scale(${peekScale.toFixed(3)})`,
+            transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease',
           }}
         >
           <div
-            className={`rounded-full px-3.5 py-2 flex items-center gap-1.5 text-xs font-semibold shadow-lg transition-colors ${
+            style={swipePreview.willCommit ? { backgroundColor: 'rgba(9, 13, 24, 0.96)' } : undefined}
+            className={`w-[78px] rounded-[24px] px-2.5 py-3 flex flex-col items-center gap-1.5 backdrop-blur-xl shadow-[0_18px_42px_rgba(2,6,23,0.34)] transition-colors ${
               swipePreview.willCommit
-                ? 'liquid-primary text-white'
-                : 'liquid-nav text-slate-800 dark:text-slate-100'
+                ? 'bg-[#090d18]/[0.96] text-[#ffffff] border border-white/15'
+                : 'bg-[#ffffff]/[0.92] dark:bg-[#0f172a]/[0.92] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-white/15'
             }`}
           >
-            {swipePreview.direction === 'prev' && <ArrowLeft size={14} aria-hidden="true" />}
-            <span className="whitespace-nowrap">{swipePreview.targetTab.label}</span>
-            {swipePreview.direction === 'next' && <ArrowRight size={14} aria-hidden="true" />}
+            <div className="relative w-10 h-10 flex items-center justify-center">
+              <svg width="40" height="40" viewBox="0 0 40 40" className="-rotate-90" aria-hidden="true">
+                <circle
+                  cx="20"
+                  cy="20"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeOpacity={swipePreview.willCommit ? 0.18 : 0.14}
+                  strokeWidth="2.5"
+                />
+                <circle
+                  cx="20"
+                  cy="20"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke={swipePreview.willCommit ? '#34d399' : 'currentColor'}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center">
+                <TargetIcon size={17} strokeWidth={2.1} aria-hidden="true" />
+              </span>
+            </div>
+
+            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap leading-none">
+              {swipePreview.targetTab.label}
+            </span>
+
+            <div className="flex items-center gap-1 pt-0.5">
+              {MOBILE_TAB_ROUTES.map((tab, idx) => {
+                const isTarget = idx === targetIndex;
+                return (
+                  <span
+                    key={tab.path}
+                    className={`h-1 rounded-full transition-all ${
+                      isTarget
+                        ? swipePreview.willCommit
+                          ? 'w-3.5 bg-emerald-400'
+                          : 'w-3.5 bg-slate-900 dark:bg-[#ffffff]'
+                        : swipePreview.willCommit
+                          ? 'w-1 bg-white/30'
+                          : 'w-1 bg-slate-400/45 dark:bg-white/25'
+                    }`}
+                  />
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
