@@ -69,6 +69,7 @@ import {
 } from '../src/lib/uiEnhancementsV40.js';
 import {
   extractIndonesianAmount,
+  isUnboundShortcutPlaceholder,
   matchWalletForBankApp,
   parseBankNotification,
 } from '../src/lib/bankNotifParserV41.js';
@@ -1158,6 +1159,72 @@ describe('Bank Notification Auto-Capture Parser V4.1', () => {
     assert.equal(matchWalletForBankApp(wallets, 'myBCA', 'QRIS Rp28.000'), 'w-bca');
     assert.equal(matchWalletForBankApp(wallets, 'GoPay', 'Pembayaran Indomaret Rp54.500'), 'w-gopay');
     assert.equal(matchWalletForBankApp(wallets, "Livin' by Mandiri", 'VA Rp100.000'), 'w-mandiri');
+  });
+
+  it('parses English myBCA Financial Diary expense and income notifications accurately', () => {
+    const transferSpend = parseBankNotification({
+      app: 'myBCA',
+      title: 'Financial Diary',
+      body: 'You spent IDR 50,000.00 at Account Transfer.',
+    });
+    assert.equal(transferSpend.ignored, false);
+    assert.equal(transferSpend.type, 'expense');
+    assert.equal(transferSpend.amount, 50000);
+    assert.equal(transferSpend.description, 'Account Transfer');
+    assert.equal(transferSpend.bankLabel, 'BCA');
+    assert.equal(transferSpend.methodTag, 'transfer');
+
+    const foodSpend = parseBankNotification({
+      app: 'myBCA',
+      title: 'Financial Diary',
+      body: 'You spent IDR 10,000.00 at Food & Beverage.',
+    });
+    assert.equal(foodSpend.ignored, false);
+    assert.equal(foodSpend.type, 'expense');
+    assert.equal(foodSpend.amount, 10000);
+    assert.equal(foodSpend.description, 'Food & Beverage');
+    assert.equal(foodSpend.bankLabel, 'BCA');
+
+    const blankApp = parseBankNotification({
+      app: '',
+      title: 'Financial Diary',
+      body: 'You spent IDR 10,000.00 at Food & Beverage.',
+    });
+    assert.equal(blankApp.bankLabel, 'BCA');
+    assert.equal(matchWalletForBankApp([{ id: 'w-bca', name: 'BCA' }], '', 'Financial Diary You spent IDR 10,000.00'), 'w-bca');
+
+    const incomeFrom = parseBankNotification({
+      app: 'myBCA',
+      title: 'Financial Diary',
+      body: 'You received IDR 250,000.00 from SITI RAHMA.',
+    });
+    assert.equal(incomeFrom.ignored, false);
+    assert.equal(incomeFrom.type, 'income');
+    assert.equal(incomeFrom.amount, 250000);
+    assert.equal(incomeFrom.description, 'Transfer dari Siti Rahma');
+
+    const incomeAt = parseBankNotification({
+      app: 'myBCA',
+      title: 'Financial Diary',
+      body: 'You received IDR 5,000,000.00 at Salary.',
+    });
+    assert.equal(incomeAt.ignored, false);
+    assert.equal(incomeAt.type, 'income');
+    assert.equal(incomeAt.amount, 5000000);
+    assert.equal(incomeAt.description, 'Salary');
+  });
+
+  it('detects unbound iOS Shortcuts literal placeholder fields without flagging real notifications', () => {
+    assert.equal(isUnboundShortcutPlaceholder({ app: 'App', title: 'Title', body: 'Body' }), true);
+    assert.equal(isUnboundShortcutPlaceholder({ app: 'myBCA', title: 'Title', body: 'Body' }), true);
+    assert.equal(
+      isUnboundShortcutPlaceholder({
+        app: 'myBCA',
+        title: 'Financial Diary',
+        body: 'You spent IDR 10,000.00 at Food & Beverage.',
+      }),
+      false
+    );
   });
 });
 

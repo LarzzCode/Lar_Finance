@@ -2,10 +2,41 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   findMatchingRule,
+  isUnboundShortcutPlaceholder,
   matchWalletForBankApp,
   normalizeMerchantKey,
   parseBankNotification,
 } from './parser.ts';
+
+function extractTextField(value: unknown, maxLen: number): string {
+  if (typeof value === 'string') return value.slice(0, maxLen);
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value).slice(0, maxLen);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => extractTextField(item, maxLen))
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, maxLen);
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    for (const key of ['name', 'title', 'body', 'text', 'content', 'message', 'value']) {
+      if (obj[key] != null) {
+        const extracted = extractTextField(obj[key], maxLen).trim();
+        if (extracted) return extracted;
+      }
+    }
+  }
+  return '';
+}
+
+function firstTextField(candidates: unknown[], maxLen: number): string {
+  for (const candidate of candidates) {
+    const extracted = extractTextField(candidate, maxLen).trim();
+    if (extracted) return extracted;
+  }
+  return '';
+}
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -96,19 +127,47 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ ok: false, error: 'Kunci pencatatan tidak aktif atau salah' }, 401);
   }
 
-  const app = String(payload.app || payload.source_app || '').slice(0, 100);
-  const title = String(payload.title || '').slice(0, 240);
-  const body = String(payload.body || payload.text || payload.message || '').slice(0, 1500);
+  const app = firstTextField(
+    [payload.app, payload.source_app, payload.app_name, payload.appName],
+    100,
+  );
+  const rawTitle = firstTextField([payload.title, payload.heading], 240);
+  const subtitle = firstTextField([payload.subtitle], 120);
+  const title = (subtitle && !rawTitle.toLowerCase().includes(subtitle.toLowerCase())
+    ? `${rawTitle} ${subtitle}`.trim()
+    : rawTitle).slice(0, 240);
+  const body = firstTextField(
+    [payload.body, payload.text, payload.message, payload.content, payload.notification],
+    1500,
+  );
   const dryRun = Boolean(payload.dry_run);
 
   const now = new Date();
   const parsed = parseBankNotification({ app, title, body, now });
 
   if (parsed.ignored || !parsed.amount || !parsed.type || !parsed.description) {
+    const misconfiguredVariables = isUnboundShortcutPlaceholder({ app, title, body });
+    if (!dryRun) {
+      await supabaseAdmin
+        .from('inbox_capture_keys')
+        .update({
+          last_used_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        })
+        .eq('id', keyRow.id)
+        .eq('user_id', String(keyRow.user_id));
+    }
+    console.warn(
+      'capture-notification ignored:',
+      misconfiguredVariables ? 'unbound_shortcut_variables' : (parsed.reason || 'non_transaction'),
+    );
     return jsonResponse({
       ok: true,
       ignored: true,
-      reason: parsed.reason || 'Notifikasi bukan transaksi keuangan',
+      misconfigured_variables: misconfiguredVariables,
+      reason: misconfiguredVariables
+        ? 'Field app/title/body masih berupa teks biasa ("App"/"Title"/"Body"), bukan variabel biru Shortcut Input di Apple Shortcuts.'
+        : (parsed.reason || 'Notifikasi bukan transaksi keuangan'),
     });
   }
 

@@ -483,9 +483,20 @@ export default function AutoCaptureV41() {
                           {keyRecord ? 'Kunci aktif tersimpan' : 'Belum ada kunci aktif'}
                         </p>
                         {keyRecord && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                            {keyRecord.key_prefix} · {keyRecord.capture_count || 0}× diterima
-                          </p>
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                              {keyRecord.key_prefix} · {keyRecord.capture_count || 0}× diterima
+                              {keyRecord.last_used_at
+                                ? ` · terakhir ${new Intl.DateTimeFormat('id-ID', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'Asia/Jakarta',
+                                }).format(new Date(keyRecord.last_used_at))} WIB`
+                                : ''}
+                            </p>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -511,6 +522,27 @@ export default function AutoCaptureV41() {
                       </button>
                     </div>
                   </div>
+
+                  {keyRecord?.last_used_at && Number(keyRecord.capture_count || 0) === 0 && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+                      Webhook sudah tersambung terakhir{' '}
+                      <span className="font-semibold">
+                        {new Intl.DateTimeFormat('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: 'Asia/Jakarta',
+                        }).format(new Date(keyRecord.last_used_at))}{' '}
+                        WIB
+                      </span>
+                      , tetapi belum ada transaksi yang lolos filter. Cek kembali apakah{' '}
+                      <code className="font-mono font-semibold">app</code>,{' '}
+                      <code className="font-mono font-semibold">title</code>, dan{' '}
+                      <code className="font-mono font-semibold">body</code> di Shortcuts memakai{' '}
+                      <strong>variabel chip biru</strong> (bukan diketik teks biasa &ldquo;App&rdquo;/&ldquo;Title&rdquo;/&ldquo;Body&rdquo;).
+                    </div>
+                  )}
 
                   {plainKey && (
                     <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -671,30 +703,45 @@ export default function AutoCaptureV41() {
               </div>
 
               {platform === 'iphone' && iosVersion === 'ios27' ? (
-                <div className="space-y-2.5">
-                  {[
-                    { field: 'key', type: 'Text', value: plainKey || 'Tempel kunci lf_... dari Langkah 1', copy: plainKey || '' },
-                    { field: 'app', type: 'Text', value: 'Shortcut Input → App', copy: '' },
-                    { field: 'title', type: 'Text', value: 'Shortcut Input → Title', copy: '' },
-                    { field: 'body', type: 'Text', value: 'Shortcut Input → Body', copy: '' },
-                  ].map((row) => (
-                    <div
-                      key={row.field}
-                      className="rounded-2xl bg-white/55 dark:bg-white/[.04] border border-slate-200/75 dark:border-white/10 px-4 py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex items-center gap-3">
-                        <code className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-950 text-xs font-mono font-semibold shrink-0">
-                          {row.field}
-                        </code>
-                        <span className="text-xs text-slate-600 dark:text-slate-300 truncate">{row.value}</span>
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+                    <strong>Jangan ketik kata &ldquo;App&rdquo;, &ldquo;Title&rdquo;, atau &ldquo;Body&rdquo; secara manual!</strong>{' '}
+                    Ketuk kolom nilai di kanan → pilih <strong>variabel biru</strong>{' '}
+                    <span className="font-semibold">Shortcut Input / Notification</span> di bar atas keyboard → ketuk chip biru itu lagi untuk memilih properti{' '}
+                    <span className="font-semibold">App</span>, <span className="font-semibold">Title</span>, dan{' '}
+                    <span className="font-semibold">Body</span>. Tanda sudah benar: tampil sebagai <strong>pil/chip biru</strong>, bukan teks hitam biasa.
+                  </div>
+                  <div className="space-y-2.5">
+                    {[
+                      { field: 'key', type: 'Text', isVar: false, value: plainKey || 'Tempel kunci lf_... dari Langkah 1', copy: plainKey || '' },
+                      { field: 'app', type: 'Variabel', isVar: true, value: 'Shortcut Input → App', copy: '' },
+                      { field: 'title', type: 'Variabel', isVar: true, value: 'Shortcut Input → Title', copy: '' },
+                      { field: 'body', type: 'Variabel', isVar: true, value: 'Shortcut Input → Body', copy: '' },
+                    ].map((row) => (
+                      <div
+                        key={row.field}
+                        className="rounded-2xl bg-white/55 dark:bg-white/[.04] border border-slate-200/75 dark:border-white/10 px-4 py-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex items-center gap-3">
+                          <code className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-950 text-xs font-mono font-semibold shrink-0">
+                            {row.field}
+                          </code>
+                          {row.isVar ? (
+                            <span className="px-2.5 py-1 rounded-lg bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25 text-xs font-semibold truncate">
+                              {row.value}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-600 dark:text-slate-300 truncate">{row.value}</span>
+                          )}
+                        </div>
+                        {row.copy ? (
+                          <CopyButton id={`field-${row.field}`} value={row.copy} label="Salin" copiedId={copiedId} onCopy={handleCopy} />
+                        ) : (
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 shrink-0">{row.type}</span>
+                        )}
                       </div>
-                      {row.copy ? (
-                        <CopyButton id={`field-${row.field}`} value={row.copy} label="Salin" copiedId={copiedId} onCopy={handleCopy} />
-                      ) : (
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 shrink-0">{row.type}</span>
-                      )}
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-2xl bg-slate-950 text-slate-100 p-4 space-y-3">
