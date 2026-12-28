@@ -224,7 +224,40 @@ html.dark body {
   background: #475569;
 }
 
+@keyframes lf-wave-shift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes lf-wave-shift-reverse {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lf-wave-front {
+  animation: lf-wave-shift 5.6s linear infinite;
+  will-change: transform;
+}
+
+.lf-wave-back {
+  animation: lf-wave-shift-reverse 8.4s linear infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .lf-wave-front,
+  .lf-wave-back {
+    animation: none !important;
+  }
+
   *,
   *::before,
   *::after {

@@ -18,9 +18,11 @@ import { rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { showDynamicIsland } from '../lib/iosMotionV42';
+import { partitionInboxWithPairs } from '../lib/transferPairDetectorV43';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
 import NativeModalDialog from './NativeModalDialog';
+import TransferPairCardV43 from './TransferPairCardV43';
 
 function formatCapturedTimestamp(item) {
   const raw = item?.captured_at || item?.created_at;
@@ -55,6 +57,12 @@ export default function AutoInboxSheetV41({
   const [trustMerchant, setTrustMerchant] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState('');
+  const [dismissedPairIds, setDismissedPairIds] = useState(() => new Set());
+
+  const inboxPartition = useMemo(
+    () => partitionInboxWithPairs(items, wallets, dismissedPairIds),
+    [items, wallets, dismissedPairIds]
+  );
 
   const hydrateForm = (item) => {
     if (!item) return;
@@ -220,7 +228,24 @@ export default function AutoInboxSheetV41({
             </div>
           ) : (
             <div className="max-h-[58vh] overflow-y-auto space-y-2.5 pr-1">
-              {items.map((item) => {
+              {inboxPartition.activePairs.map((pair) => (
+                <TransferPairCardV43
+                  key={pair.id}
+                  pair={pair}
+                  wallets={wallets}
+                  categories={categories}
+                  user={user}
+                  onMerged={() => {
+                    onChanged?.();
+                    if (items.length <= 2) onClose?.();
+                  }}
+                  onDismiss={(pairId) =>
+                    setDismissedPairIds((prev) => new Set([...prev, pairId]))
+                  }
+                />
+              ))}
+
+              {inboxPartition.standaloneItems.map((item) => {
                 const isIncome = item.type === 'income';
                 const matchedWallet = wallets.find((w) => String(w.id) === String(item.wallet_id));
                 return (

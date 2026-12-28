@@ -142,6 +142,12 @@ export const DEFAULT_DASHBOARD_WIDGETS = [
     visible: true,
   },
   {
+    id: 'wealthScrubber',
+    label: 'Time-Machine Saldo',
+    description: 'Grafik saldo interaktif ala Apple Stocks yang bisa digeser per hari',
+    visible: true,
+  },
+  {
     id: 'forecast',
     label: 'Proyeksi & Safe-to-Spend',
     description: 'Status kas aman harian dan proyeksi akhir bulan',

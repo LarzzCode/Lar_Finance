@@ -85,6 +85,22 @@ import {
   computeWalletStackLayout,
   splitRollingNumberTokens,
 } from '../src/lib/iosMotionV42.js';
+import {
+  buildScrubberSvgGeometry,
+  buildWealthTimeline,
+  findNearestPointIndex,
+} from '../src/lib/wealthScrubberV43.js';
+import {
+  detectInboxTransferPairs,
+  partitionInboxWithPairs,
+  pickDefaultAdminFeeCategoryId,
+} from '../src/lib/transferPairDetectorV43.js';
+import {
+  calculateBudgetBurnMetrics,
+  calculateGlobalSafeToSpend,
+  computeLiquidFillLevel,
+  getLiquidJarTheme,
+} from '../src/lib/goalsAndBurnRateV43.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -1372,6 +1388,189 @@ describe('resolveTransactionWalletId', () => {
       'w-bca'
     );
     assert.equal(resolveTransactionWalletId(null, wallets), 'w-bca');
+  });
+});
+
+describe('Time-Machine Wealth Scrubber V4.3 (wealthScrubberV43)', () => {
+  it('anchors today to live reconciled wallet balance, walks backward, and captures largest daily tx', () => {
+    const now = new Date(2026, 11, 28, 12, 0, 0); // 2026-12-28
+    const wallets = [{ id: 'w1', name: 'BCA', current_balance: 1500000 }];
+    const transactions = [
+      { id: 1, amount: 500000, transaction_date: '2026-12-28', description: 'Gaji bonus', categories: { name: 'Bonus', type: 'income' } },
+      { id: 2, amount: 100000, transaction_date: '2026-12-28', description: 'Makan', categories: { name: 'Makan', type: 'expense' } },
+      { id: 3, amount: 200000, transaction_date: '2026-12-27', description: 'Bensin', categories: { name: 'Transport', type: 'expense' } },
+    ];
+
+    const timeline = buildWealthTimeline({ wallets, transactions, rangeKey: '7d', now });
+    assert.equal(timeline.points.length, 7);
+    const todayPt = timeline.points[6];
+    const yesterdayPt = timeline.points[5];
+    const dec26Pt = timeline.points[4];
+
+    assert.equal(todayPt.date, '2026-12-28');
+    assert.equal(todayPt.balance, 1500000);
+    assert.equal(todayPt.net, 400000);
+    assert.equal(todayPt.topTx.id, 1);
+
+    assert.equal(yesterdayPt.date, '2026-12-27');
+    assert.equal(yesterdayPt.balance, 1100000);
+    assert.equal(yesterdayPt.net, -200000);
+
+    assert.equal(dec26Pt.date, '2026-12-26');
+    assert.equal(dec26Pt.balance, 1300000);
+    assert.equal(timeline.delta, 200000);
+    assert.equal(timeline.isPositive, true);
+  });
+
+  it('builds valid SVG paths, handles flat balances safely, and maps pointer coordinates', () => {
+    const flat = buildScrubberSvgGeometry([
+      { date: '2026-12-27', balance: 500000 },
+      { date: '2026-12-28', balance: 500000 },
+    ], { width: 400, height: 200, padX: 10, padY: 20 });
+
+    assert.equal(flat.coords.length, 2);
+    assert.equal(flat.coords[0].y, flat.coords[1].y);
+    assert.ok(flat.linePath.startsWith('M '));
+    assert.ok(flat.areaPath.endsWith('Z'));
+
+    const idxLeft = findNearestPointIndex(flat.coords, 0, { left: 100, width: 300 });
+    const idxRight = findNearestPointIndex(flat.coords, 500, { left: 100, width: 300 });
+    assert.equal(idxLeft, 0);
+    assert.equal(idxRight, 1);
+  });
+});
+
+describe('Transfer Pair Auto-Detector V4.3 (transferPairDetectorV43)', () => {
+  const wallets = [
+    { id: 'w-bca', name: 'BCA' },
+    { id: 'w-gopay', name: 'GoPay' },
+  ];
+
+  it('detects exact matches and Indonesian top-up admin fees within time window', () => {
+    const items = [
+      {
+        id: 'out-1',
+        type: 'expense',
+        amount: 101000,
+        description: 'Top up GoPay',
+        source_app: 'myBCA',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-28',
+        captured_at: '2026-12-28T10:00:00Z',
+      },
+      {
+        id: 'in-1',
+        type: 'income',
+        amount: 100000,
+        description: 'Isi saldo dari BCA',
+        source_app: 'GoPay',
+        wallet_id: 'w-gopay',
+        transaction_date: '2026-12-28',
+        captured_at: '2026-12-28T10:01:30Z',
+      },
+      {
+        id: 'solo-1',
+        type: 'expense',
+        amount: 25000,
+        description: 'Kopi Kenangan',
+        source_app: 'myBCA',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-28',
+        captured_at: '2026-12-28T10:05:00Z',
+      },
+    ];
+
+    const pairs = detectInboxTransferPairs(items, wallets);
+    assert.equal(pairs.length, 1);
+    assert.equal(pairs[0].outgoing.id, 'out-1');
+    assert.equal(pairs[0].incoming.id, 'in-1');
+    assert.equal(pairs[0].transferAmount, 100000);
+    assert.equal(pairs[0].adminFee, 1000);
+    assert.ok(pairs[0].confidence >= 80);
+
+    const active = partitionInboxWithPairs(items, wallets);
+    assert.equal(active.activePairs.length, 1);
+    assert.deepEqual(active.standaloneItems.map((i) => i.id), ['solo-1']);
+
+    const dismissed = partitionInboxWithPairs(items, wallets, new Set([pairs[0].id]));
+    assert.equal(dismissed.activePairs.length, 0);
+    assert.equal(dismissed.standaloneItems.length, 3);
+  });
+
+  it('rejects same-wallet pairs, out-of-window pairs, excessive fees, and tiny fee-bearing pairs', () => {
+    const items = [
+      { id: 'same-out', type: 'expense', amount: 50000, wallet_id: 'w-bca', source_app: 'BCA', captured_at: '2026-12-28T10:00:00Z' },
+      { id: 'same-in', type: 'income', amount: 50000, wallet_id: 'w-bca', source_app: 'BCA', captured_at: '2026-12-28T10:01:00Z' },
+      { id: 'late-out', type: 'expense', amount: 200000, wallet_id: 'w-bca', source_app: 'myBCA', captured_at: '2026-12-28T08:00:00Z' },
+      { id: 'late-in', type: 'income', amount: 200000, wallet_id: 'w-gopay', source_app: 'GoPay', captured_at: '2026-12-28T09:30:00Z' },
+      { id: 'bigfee-out', type: 'expense', amount: 115000, wallet_id: 'w-bca', source_app: 'myBCA', captured_at: '2026-12-28T10:00:00Z' },
+      { id: 'bigfee-in', type: 'income', amount: 100000, wallet_id: 'w-gopay', source_app: 'GoPay', captured_at: '2026-12-28T10:01:00Z' },
+      { id: 'tiny-out', type: 'expense', amount: 4000, wallet_id: 'w-bca', source_app: 'myBCA', captured_at: '2026-12-28T10:00:00Z' },
+      { id: 'tiny-in', type: 'income', amount: 3000, wallet_id: 'w-gopay', source_app: 'GoPay', captured_at: '2026-12-28T10:01:00Z' },
+    ];
+
+    assert.equal(detectInboxTransferPairs(items, wallets).length, 0);
+
+    const catId = pickDefaultAdminFeeCategoryId([
+      { id: 1, name: 'Makan', type: 'expense' },
+      { id: 2, name: 'Biaya Admin Bank', type: 'expense' },
+      { id: 3, name: 'Gaji', type: 'income' },
+    ]);
+    assert.equal(catId, '2');
+  });
+});
+
+describe('Liquid Jars & Budget Burn-Rate V4.3 (goalsAndBurnRateV43)', () => {
+  it('clamps liquid fill levels cleanly and maps legacy indigo to non-purple ocean blue', () => {
+    assert.equal(computeLiquidFillLevel(0), 0);
+    assert.equal(computeLiquidFillLevel(-10), 0);
+    assert.equal(computeLiquidFillLevel(50), 51);
+    assert.equal(computeLiquidFillLevel(100), 100);
+    assert.equal(computeLiquidFillLevel(140), 100);
+
+    const ocean = getLiquidJarTheme('indigo');
+    assert.equal(ocean.label, 'Ocean');
+    assert.ok(!ocean.badgeBg.includes('purple') && !ocean.badgeBg.includes('violet'));
+  });
+
+  it('computes burn velocity, projected exhaust day, and over-budget states accurately', () => {
+    const midMonth = new Date(2026, 11, 10, 12, 0, 0); // Dec 10 of 31 days
+
+    const hot = calculateBudgetBurnMetrics({ budgetAmount: 1550000, spent: 1000000, now: midMonth });
+    assert.equal(hot.daysInMonth, 31);
+    assert.equal(hot.dayOfMonth, 10);
+    assert.equal(hot.daysRemaining, 22);
+    assert.equal(hot.status, 'hot');
+    assert.equal(hot.velocity, 2);
+    assert.equal(hot.projectedExhaustDay, 16);
+    assert.ok(hot.projectionText.includes('tgl 16'));
+
+    const calm = calculateBudgetBurnMetrics({ budgetAmount: 3100000, spent: 500000, now: midMonth });
+    assert.equal(calm.status, 'calm');
+    assert.equal(calm.velocity, 0.5);
+
+    const over = calculateBudgetBurnMetrics({ budgetAmount: 500000, spent: 620000, now: midMonth });
+    assert.equal(over.status, 'over');
+    assert.equal(over.overAmount, 120000);
+    assert.equal(over.remaining, 0);
+  });
+
+  it('computes global Safe-to-Spend deducting today spending from start-of-day daily allowance', () => {
+    const now = new Date(2026, 11, 22, 12, 0, 0); // Dec 22 -> 10 days remaining incl today
+    const budgets = [{ category_id: 1, amount: 1000000 }];
+    const transactions = [
+      { category_id: 1, amount: 100000, transaction_date: '2026-12-10', categories: { type: 'expense' } },
+      { category_id: 1, amount: 40000, transaction_date: '2026-12-22', categories: { type: 'expense' } },
+      { category_id: 99, amount: 500000, transaction_date: '2026-12-22', categories: { type: 'expense' } }, // unbudgeted ignored
+    ];
+
+    const safe = calculateGlobalSafeToSpend({ budgets, transactions, now });
+    assert.equal(safe.daysRemaining, 10);
+    assert.equal(safe.totalSpent, 140000);
+    assert.equal(safe.spentToday, 40000);
+    // Start of Dec 22 remaining = 900,000 / 10 days = 90,000/day; after spending 40,000 today -> 50,000 left today.
+    assert.equal(safe.safePerDay, 90000);
+    assert.equal(safe.safeTodayRemaining, 50000);
   });
 });
 

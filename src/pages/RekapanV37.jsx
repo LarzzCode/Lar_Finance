@@ -24,6 +24,7 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
+  TrendingUp,
   Upload,
   WalletCards,
   Workflow,
@@ -63,6 +64,7 @@ import TransactionDetailDialogV42 from '../components/TransactionDetailDialogV42
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 import TxContextMenuV42 from '../components/TxContextMenuV42';
 import { showUndoTrashToast } from '../components/UndoTrashToastV40';
+import WealthScrubberV43 from '../components/WealthScrubberV43';
 
 const getGroupMeta = (dateString, timeframe) => {
   const d = parseISO(dateString);
@@ -350,6 +352,12 @@ export default function RekapanV37() {
     const qParam = searchParams.get('q');
     if (qParam !== null && qParam !== query) {
       setQuery(qParam);
+    }
+    const dateParam = searchParams.get('date');
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      setDateFrom(dateParam);
+      setDateTo(dateParam);
+      setActivePreset('custom');
     }
   }, [searchParams]);
 
@@ -1116,6 +1124,7 @@ export default function RekapanV37() {
                   {[
                     { key: 'donut', label: 'Donat Interaktif', icon: PieChart },
                     { key: 'sankey', label: 'Aliran Uang (Sankey)', icon: Workflow },
+                    { key: 'wealth', label: 'Time-Machine', icon: TrendingUp },
                     { key: 'rhythm', label: 'Ritme Arus Kas', icon: BarChart3 },
                   ].map(({ key, label, icon: Icon }) => {
                     const active = chartTab === key;
@@ -1145,6 +1154,22 @@ export default function RekapanV37() {
                   Sembunyikan visual
                 </button>
               </div>
+
+              {chartTab === 'wealth' && (
+                <WealthScrubberV43
+                  wallets={wallets}
+                  transactions={transactions}
+                  onOpenTxDetail={(tx) => setDetailTx(tx)}
+                  onSelectDate={(dateStr) => {
+                    setDateFrom(dateStr);
+                    setDateTo(dateStr);
+                    setActivePreset('custom');
+                    setPage(1);
+                    toast.success(`Difilter ke tanggal ${dateStr}`, { id: 'rekap-date-filter' });
+                  }}
+                  className=""
+                />
+              )}
 
               {chartTab === 'donut' && (
                 <InteractiveDonutChartV41

@@ -45,7 +45,9 @@ import {
 import { buildFinancialForecast } from '../lib/forecastingV33';
 import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { calculateBudgetBurnMetrics, calculateGlobalSafeToSpend } from '../lib/goalsAndBurnRateV43';
 import { showDynamicIsland } from '../lib/iosMotionV42';
+import { detectInboxTransferPairs } from '../lib/transferPairDetectorV43';
 import {
   dispatchUiEvent,
   loadDashboardLayout,
@@ -70,6 +72,7 @@ import TransactionDetailDialogV42 from '../components/TransactionDetailDialogV42
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 import TxContextMenuV42 from '../components/TxContextMenuV42';
 import { showUndoTrashToast } from '../components/UndoTrashToastV40';
+import WealthScrubberV43 from '../components/WealthScrubberV43';
 
 const percentChange = (current, previous) => {
   if (previous <= 0) return current > 0 ? 100 : 0;
@@ -418,10 +421,20 @@ export default function HomeV37() {
       .filter((tx) => tx.categories?.type === 'expense' && String(tx.category_id) === String(budget.category_id))
       .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
     const amount = Number(budget.amount || 0);
-    return { ...budget, spent, percent: amount > 0 ? (spent / amount) * 100 : 0 };
-  }).sort((a, b) => b.percent - a.percent), [budgets, monthTx, selectedMonthTx, isMonthly]);
+    const burn = calculateBudgetBurnMetrics({ budgetAmount: amount, spent });
+    return { ...budget, spent, percent: burn.percent, burn };
+  }).sort((a, b) => b.burn.velocity - a.burn.velocity), [budgets, monthTx, selectedMonthTx, isMonthly]);
 
-  const alertBudget = budgetState.find((item) => item.percent >= 70);
+  const globalSafe = useMemo(
+    () => calculateGlobalSafeToSpend({ budgets, transactions: monthTx }),
+    [budgets, monthTx]
+  );
+  const detectedPairCount = useMemo(
+    () => detectInboxTransferPairs(inboxItems, walletsList).length,
+    [inboxItems, walletsList]
+  );
+
+  const alertBudget = budgetState.find((item) => item.burn.status !== 'calm' || item.percent >= 70);
   const expenseDelta = percentChange(week.current.expense, week.previous.expense);
   const firstName = profile.full_name?.trim().split(' ')[0] || 'Boss';
 
@@ -454,6 +467,15 @@ export default function HomeV37() {
             userId={userId}
             onOpenTxDetail={(tx) => setDetailTx(tx)}
             onTxLongPress={(tx) => setContextTx(tx)}
+          />
+        );
+      case 'wealthScrubber':
+        return loading ? null : (
+          <WealthScrubberV43
+            key={widgetId}
+            wallets={walletsList}
+            transactions={allTx}
+            onOpenTxDetail={(tx) => setDetailTx(tx)}
           />
         );
       case 'forecast':
@@ -515,38 +537,72 @@ export default function HomeV37() {
             </div>
 
             <div className="liquid-nav rounded-[2.2rem] p-5 md:p-6 lf-density-card">
-              <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center justify-between mb-4">
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
-                    {isMonthly ? `Budget ${monthName}` : 'Budget bulan berjalan'}
+                    {isMonthly ? `Budget ${monthName}` : 'Safe-to-Spend & Burn-Rate'}
                   </p>
                   <h2 className="text-xl font-semibold mt-1">Batas pengeluaran</h2>
                 </div>
                 <Target size={20} className="text-slate-600 dark:text-slate-300" aria-hidden="true" />
               </div>
 
+              {globalSafe.totalBudget > 0 && (
+                <div className="rounded-2xl bg-white/45 dark:bg-white/[.04] p-3.5 mb-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                      Safe-to-Spend hari ini
+                    </p>
+                    <p className={`lf-money text-xl font-semibold mt-0.5 tabular-nums ${
+                      globalSafe.safeTodayRemaining < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'
+                    }`}>
+                      {globalSafe.safeTodayRemaining < 0
+                        ? `-${rupiah(Math.abs(globalSafe.safeTodayRemaining))}`
+                        : rupiah(globalSafe.safeTodayRemaining)}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 text-right tabular-nums shrink-0">
+                    Jatah {rupiah(globalSafe.safePerDay)}/hari<br />
+                    {globalSafe.daysRemaining} hari tersisa
+                  </span>
+                </div>
+              )}
+
               {alertBudget ? (
                 <>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">{alertBudget.categories?.name || 'Kategori'} sudah terpakai</p>
-                  <p className={`text-4xl font-semibold tracking-[-0.04em] mt-2 tabular-nums ${
-                    alertBudget.percent >= 100 ? 'text-rose-500' : alertBudget.percent >= 90 ? 'text-orange-500' : 'text-amber-500'
-                  }`}>
-                    {Math.round(alertBudget.percent)}%
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    <strong className="text-slate-900 dark:text-white">{alertBudget.categories?.name || 'Kategori'}</strong> · {Math.round(alertBudget.percent)}% terpakai
                   </p>
-                  <div className="mt-4 h-2 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
+                  <p className={`text-xs font-medium mt-1 ${
+                    alertBudget.burn.status === 'over'
+                      ? 'text-rose-600 dark:text-rose-300'
+                      : alertBudget.burn.status === 'hot'
+                        ? 'text-orange-600 dark:text-orange-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                  }`}>
+                    {alertBudget.burn.projectionText}
+                  </p>
+                  <div className="mt-3 h-2 rounded-full bg-slate-200/60 dark:bg-white/10 overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${alertBudget.percent >= 100 ? 'bg-rose-500' : alertBudget.percent >= 90 ? 'bg-orange-500' : 'bg-amber-500'}`}
+                      className={`h-full rounded-full ${
+                        alertBudget.burn.status === 'over'
+                          ? 'bg-rose-500'
+                          : alertBudget.burn.status === 'hot'
+                            ? 'bg-orange-500'
+                            : 'bg-amber-500'
+                      }`}
                       style={{ width: `${Math.min(alertBudget.percent, 100)}%` }}
                     />
                   </div>
-                  <Link to="/budget" className="inline-block mt-4 text-sm font-medium text-slate-800 dark:text-slate-200 underline underline-offset-4">Buka Budget</Link>
+                  <Link to="/budget" className="inline-block mt-3 text-sm font-semibold text-slate-800 dark:text-slate-200 underline underline-offset-4">Buka Budget &amp; Burn-Rate</Link>
                 </>
               ) : (
-                <div className="py-7 text-center">
-                  <PiggyBank size={28} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" aria-hidden="true" />
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    {isMonthly ? `Belum ada budget di bulan ${monthName} yang melewati 70%.` : 'Belum ada budget bulan ini yang melewati 70%.'}
+                <div className="py-4 text-center">
+                  <PiggyBank size={26} className="mx-auto text-slate-300 dark:text-slate-600 mb-2" aria-hidden="true" />
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                    {isMonthly ? `Belum ada budget di bulan ${monthName} yang melewati ritme.` : 'Semua budget masih aman sesuai ritme bulan ini.'}
                   </p>
+                  <Link to="/budget" className="inline-block mt-2.5 text-xs font-semibold text-slate-800 dark:text-slate-200 underline underline-offset-4">Buka Budget</Link>
                 </div>
               )}
             </div>
@@ -876,9 +932,16 @@ export default function HomeV37() {
                     ? 'Transaksi otomatis dari HP'
                     : 'Transaksi di Kotak Masuk'}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  Cek lalu simpan, atau abaikan
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    Cek lalu simpan, atau abaikan
+                  </p>
+                  {detectedPairCount > 0 && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/15 text-sky-800 dark:text-sky-200 tabular-nums">
+                      {detectedPairCount} pasang transfer
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             <span className="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">

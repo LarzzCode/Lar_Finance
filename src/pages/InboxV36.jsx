@@ -10,8 +10,10 @@ import { findMatchingRule, loadAccessibleCategories, rupiah } from '../lib/finan
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { partitionInboxWithPairs } from '../lib/transferPairDetectorV43';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import AutoInboxSheetV41 from '../components/AutoInboxSheetV41';
+import TransferPairCardV43 from '../components/TransferPairCardV43';
 
 const parseTags = (value) =>
   [...new Set(String(value || '').split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))];
@@ -35,8 +37,14 @@ export default function InboxV36() {
   const [saving, setSaving] = useState(false);
   const [postingId, setPostingId] = useState(null);
   const [sheetState, setSheetState] = useState({ open: false, item: null });
+  const [dismissedPairIds, setDismissedPairIds] = useState(() => new Set());
 
   const userId = user?.id;
+
+  const inboxPartition = useMemo(
+    () => partitionInboxWithPairs(items, wallets, dismissedPairIds),
+    [items, wallets, dismissedPairIds]
+  );
 
   const load = async () => {
     if (!userId) return;
@@ -246,7 +254,21 @@ export default function InboxV36() {
               <div className="py-16 text-center"><Inbox size={28} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" aria-hidden="true" /><p className="font-medium">Inbox kosong</p><p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Semua draft sudah dirapikan.</p></div>
             ) : (
               <div className="space-y-3">
-                {items.map((item) => {
+                {inboxPartition.activePairs.map((pair) => (
+                  <TransferPairCardV43
+                    key={pair.id}
+                    pair={pair}
+                    wallets={wallets}
+                    categories={categories}
+                    user={user}
+                    onMerged={load}
+                    onDismiss={(pairId) =>
+                      setDismissedPairIds((prev) => new Set([...prev, pairId]))
+                    }
+                  />
+                ))}
+
+                {inboxPartition.standaloneItems.map((item) => {
                   const selected = selections[item.id] || {};
                   const itemCategories = categories.filter((cat) => cat.type === item.type);
                   const visibleTags = (item.tags || []).filter((tag) => !String(tag).startsWith('time:'));

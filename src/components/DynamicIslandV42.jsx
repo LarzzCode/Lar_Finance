@@ -15,6 +15,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { rupiah } from '../lib/financeDataV35';
+import { detectInboxTransferPairs } from '../lib/transferPairDetectorV43';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 const TONE_META = {
@@ -117,10 +118,54 @@ export default function DynamicIslandV42() {
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'transaction_inbox', filter: `user_id=eq.${userId}` },
-        (payload) => {
+        async (payload) => {
           const row = payload?.new;
           if (!row?.id) return;
           dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
+
+          try {
+            const [inboxRes, walletRes] = await Promise.all([
+              supabase
+                .from('transaction_inbox')
+                .select('id, type, amount, description, source_app, raw_title, raw_body, wallet_id, transaction_date, captured_at, created_at')
+                .eq('user_id', userId)
+                .order('created_at', { ascending: false })
+                .limit(8),
+              supabase
+                .from('wallets')
+                .select('id, name')
+                .eq('user_id', userId),
+            ]);
+            const pairs = detectInboxTransferPairs(inboxRes.data || [], walletRes.data || []);
+            const matchedPair = pairs.find(
+              (p) => String(p.outgoing?.id) === String(row.id) || String(p.incoming?.id) === String(row.id)
+            );
+            if (matchedPair) {
+              const walletList = walletRes.data || [];
+              const fromName = walletList.find((w) => String(w.id) === String(matchedPair.fromWalletId))?.name
+                || matchedPair.outgoing?.source_app
+                || 'Asal';
+              const toName = walletList.find((w) => String(w.id) === String(matchedPair.toWalletId))?.name
+                || matchedPair.incoming?.source_app
+                || 'Tujuan';
+              present({
+                tone: 'transfer',
+                title: `Transfer terdeteksi · ${fromName} → ${toName}`,
+                subtitle: matchedPair.adminFee > 0
+                  ? `Gabung 2 notif (admin ${rupiah(matchedPair.adminFee)})`
+                  : 'Gabung 2 notif agar tidak double-count',
+                amount: matchedPair.transferAmount,
+                type: null,
+                actionLabel: 'Gabung',
+                openInbox: true,
+                durationMs: 16000,
+              });
+              return;
+            }
+          } catch {
+            // Fall through to standard inbox notification
+          }
+
           present({
             tone: 'inbox',
             title: row.description || 'Notifikasi transaksi baru',
