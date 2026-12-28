@@ -79,7 +79,6 @@ export default function TransferV35() {
     }]);
     setSaving(false);
     if (error) return toast.error(error.message);
-    toast.success(`Transfer ke ${target.name} berhasil`);
     showDynamicIsland({
       tone: 'transfer',
       title: `${source.name} → ${target.name}`,

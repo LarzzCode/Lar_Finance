@@ -37,7 +37,7 @@ function UndoToastContent({ toastInstance, supabase, user, trashIds, message, on
     <div
       style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
       className={`pointer-events-auto flex items-center justify-between gap-3 rounded-2xl bg-[#090d18]/[0.96] text-white border border-white/15 px-4 py-3 shadow-2xl backdrop-blur-xl max-w-[92vw] sm:max-w-md transition-all ${
-        toastInstance.visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+        toastInstance.visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
       }`}
       role="status"
       aria-live="polite"

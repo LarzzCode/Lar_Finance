@@ -280,7 +280,6 @@ export default function HomeV37() {
       amount: clonedRow.amount,
       type: tx.categories?.type === 'income' ? 'income' : 'expense',
     });
-    toast.success(`Diduplikat ke hari ini · ${rupiah(clonedRow.amount)}`);
     load({ silent: true });
   };
 

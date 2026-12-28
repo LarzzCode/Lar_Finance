@@ -148,7 +148,6 @@ export default function AutoCaptureV41() {
           if (row?.id) {
             setConnectedEvent(row);
             dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
-            toast.success(`Notifikasi masuk! ${row.description || 'Transaksi baru'}`);
           }
         }
       )
@@ -293,7 +292,6 @@ export default function AutoCaptureV41() {
             source_app: simApp,
             autoApproved: true,
           });
-          toast.success(`Auto-Approved! Langsung masuk cashflow: ${json.display || parsedPreview.description}`);
           dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
         } else {
           setConnectedEvent({
@@ -303,7 +301,6 @@ export default function AutoCaptureV41() {
             description: parsedPreview.description,
             source_app: simApp,
           });
-          toast.success(`Terkirim via Webhook! ${json.display || parsedPreview.description}`);
         }
         dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
         loadKeyAndWallets();
@@ -330,7 +327,6 @@ export default function AutoCaptureV41() {
         if (error) throw error;
         setConnectedEvent(data);
         dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
-        toast.success(`Masuk ke Kotak Masuk: ${parsedPreview.description}`);
       }
     } catch (err) {
       toast.error(err?.message || 'Gagal mengirim simulasi');

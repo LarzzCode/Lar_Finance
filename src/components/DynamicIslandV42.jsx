@@ -234,7 +234,7 @@ export default function DynamicIslandV42() {
 
   return (
     <div
-      className="fixed z-[60] top-3 md:top-[4.85rem] left-1/2 -translate-x-1/2 w-[min(94vw,430px)] pointer-events-none flex justify-center"
+      className="fixed z-[10050] top-[max(0.75rem,env(safe-area-inset-top))] md:top-[4.85rem] left-1/2 -translate-x-1/2 w-[min(94vw,430px)] pointer-events-none flex justify-center"
       aria-live="polite"
     >
       <AnimatePresence>

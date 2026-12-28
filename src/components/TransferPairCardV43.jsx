@@ -74,7 +74,6 @@ export default function TransferPairCardV43({
       return;
     }
 
-    toast.success(`Transfer ${fromName} → ${toName} dicatat (tanpa double-count)`);
     showDynamicIsland({
       tone: 'transfer',
       title: `${fromName} → ${toName}`,

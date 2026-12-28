@@ -223,8 +223,10 @@ export default function App() {
             <AppErrorBoundary>
               <Router>
                 <Toaster
-                  position="top-center"
+                  position="bottom-center"
                   reverseOrder={false}
+                  containerClassName="lf-toast-container"
+                  containerStyle={{ zIndex: 9990 }}
                   toastOptions={{
                     duration: 3200,
                     style: {

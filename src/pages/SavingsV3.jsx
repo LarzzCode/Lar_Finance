@@ -84,7 +84,6 @@ export default function SavingsV3() {
     const { error } = await supabase.from('goals').update({ current_amount: newTotal }).eq('id', activeGoal.id).eq('user_id', user.id);
     setSaving(false);
     if (error) return toast.error(error.message);
-    toast.success(`Berhasil menabung ${rupiah(amount)}`);
     const reached = newTotal >= Number(activeGoal.target_amount || 0);
     showDynamicIsland({
       tone: 'income',
@@ -95,7 +94,6 @@ export default function SavingsV3() {
     });
     if (reached) {
       confetti({ particleCount: 110, spread: 70, origin: { y: 0.65 } });
-      toast('Target tercapai! 🎉', { icon: '🏆', duration: 4200 });
     }
     close();
     loadGoals();

@@ -615,13 +615,14 @@ export default function InputDataV36() {
       title: splitMode
         ? `Split ${splits.length} kategori tersimpan`
         : savedRow?.description || (type === 'income' ? 'Pemasukan tersimpan' : 'Pengeluaran tersimpan'),
-      subtitle: splitMode ? 'Tersimpan ke cashflow' : 'Dicatat & saldo diperbarui',
+      subtitle: keepOpen
+        ? 'Tersimpan · Silakan catat transaksi berikutnya'
+        : (splitMode ? 'Tersimpan ke cashflow' : 'Dicatat & saldo diperbarui'),
       amount: splitMode ? rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0) : savedRow?.amount,
       type,
     });
 
     if (keepOpen) {
-      toast.success('Tersimpan · Silakan catat transaksi berikutnya');
       resetFormFields();
       loadData(true);
       setTimeout(() => {
@@ -630,13 +631,6 @@ export default function InputDataV36() {
       return;
     }
 
-    toast.success(
-      splitMode
-        ? `Split transaksi tersimpan ke ${splits.length} kategori`
-        : type === 'expense'
-          ? 'Pengeluaran tersimpan'
-          : 'Pemasukan tersimpan'
-    );
     navigate('/');
   };
 

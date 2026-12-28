@@ -423,7 +423,6 @@ export default function RekapanV37() {
       amount: clonedRow.amount,
       type: tx.categories?.type === 'income' ? 'income' : 'expense',
     });
-    toast.success(`Diduplikat ke hari ini · ${rupiah(clonedRow.amount)}`);
     load({ silent: true });
   };
 

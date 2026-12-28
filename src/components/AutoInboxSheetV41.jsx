@@ -179,7 +179,6 @@ export default function AutoInboxSheetV41({
     }
 
     const label = description.trim() || 'Transaksi';
-    toast.success(trustMerchant ? `Tersimpan · Auto-Approve aktif untuk "${label}"` : `Tersimpan · ${label}`);
     showDynamicIsland({
       tone: formType === 'income' ? 'income' : 'expense',
       title: label,

@@ -252,6 +252,16 @@ html.dark body {
   will-change: transform;
 }
 
+.lf-toast-container {
+  bottom: 1.5rem !important;
+}
+
+@media (max-width: 767px) {
+  .lf-toast-container {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lf-wave-front,
   .lf-wave-back {

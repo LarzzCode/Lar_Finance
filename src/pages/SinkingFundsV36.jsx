@@ -126,7 +126,6 @@ export default function SinkingFundsV36() {
     }]);
     setSaving(false);
     if (error) return toast.error(error.message);
-    toast.success('Setoran sinking fund dicatat');
     showDynamicIsland({
       tone: 'income',
       title: activeFund.name || 'Sinking Fund',
