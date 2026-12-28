@@ -11,6 +11,7 @@ import {
   mergeEditedTransactionTags,
   normalizeTransactionTime,
   parseUserTagsInput,
+  resolveTransactionWalletId,
   rupiah,
   rupiahPlain,
   sanitizeSpreadsheetCell,
@@ -1322,6 +1323,55 @@ describe('iOS Fluid Motion Helpers V4.2 (iosMotionV42)', () => {
     const six = computeWalletStackLayout(6, 0, 3);
     assert.equal(six.find((item) => item.index === 4).visible, false);
     assert.equal(six.find((item) => item.index === 4).opacity, 0);
+  });
+});
+
+describe('resolveTransactionWalletId', () => {
+  const wallets = [
+    { id: 'w-bca', name: 'BCA' },
+    { id: 'w-cash', name: 'Cash' },
+    { id: 'w-gopay', name: 'GoPay' },
+  ];
+
+  it('preserves exact wallet_id even when another wallet is first in the list', () => {
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: 'w-cash', payment_method: 'BCA' }, wallets),
+      'w-cash'
+    );
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: 2 }, [{ id: 1, name: 'BCA' }, { id: 2, name: 'Cash' }]),
+      '2'
+    );
+  });
+
+  it('keeps transaction.wallet_id when wallets list has not finished loading', () => {
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: 'w-cash', payment_method: 'Cash' }, []),
+      'w-cash'
+    );
+  });
+
+  it('resolves legacy rows with null wallet_id using case-insensitive payment_method or wallets.name', () => {
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: null, payment_method: 'Cash' }, wallets),
+      'w-cash'
+    );
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: null, payment_method: ' cash ' }, wallets),
+      'w-cash'
+    );
+  });
+
+  it('resolves deleted or unknown wallet_id by wallets.name and falls back to first wallet only when unmatched', () => {
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: 'old-cash-id', wallets: { name: 'Cash' } }, wallets),
+      'w-cash'
+    );
+    assert.equal(
+      resolveTransactionWalletId({ wallet_id: 'deleted-id', payment_method: 'Unknown' }, wallets),
+      'w-bca'
+    );
+    assert.equal(resolveTransactionWalletId(null, wallets), 'w-bca');
   });
 });
 

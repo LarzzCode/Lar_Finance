@@ -345,3 +345,27 @@ export function stripSpreadsheetFormulaEscape(value) {
   }
   return value;
 }
+
+export function resolveTransactionWalletId(transaction, wallets = []) {
+  const list = Array.isArray(wallets) ? wallets : [];
+  const fallbackId = list[0]?.id != null ? String(list[0].id) : '';
+  if (!transaction) return fallbackId;
+
+  const rawWalletId = transaction.wallet_id != null ? String(transaction.wallet_id).trim() : '';
+  if (rawWalletId && (list.length === 0 || list.some((w) => String(w.id) === rawWalletId))) {
+    return rawWalletId;
+  }
+
+  const candidateNames = [transaction.wallets?.name, transaction.payment_method]
+    .map((value) => String(value ?? '').trim().toLowerCase())
+    .filter(Boolean);
+
+  for (const name of candidateNames) {
+    const matched = list.find((w) => String(w.name ?? '').trim().toLowerCase() === name);
+    if (matched?.id != null) {
+      return String(matched.id);
+    }
+  }
+
+  return fallbackId;
+}

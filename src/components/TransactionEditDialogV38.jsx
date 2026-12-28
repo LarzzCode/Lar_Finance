@@ -30,6 +30,7 @@ import {
   extractTransactionTime,
   findMatchingRule,
   mergeEditedTransactionTags,
+  resolveTransactionWalletId,
   rupiah,
   visibleUserTags,
 } from '../lib/financeDataV35';
@@ -143,7 +144,7 @@ export default function TransactionEditDialogV38({
     setDescription(transaction.description || '');
     setTagsText(visibleUserTags(transaction.tags).join(', '));
     setSelectedCategory(transaction.category_id ? String(transaction.category_id) : '');
-    setSelectedWallet(transaction.wallet_id ? String(transaction.wallet_id) : (wallets[0]?.id ? String(wallets[0].id) : ''));
+    setSelectedWallet(resolveTransactionWalletId(transaction, wallets));
     setShowAllCategories(false);
     setCategoryManual(true);
     setMatchedRule(null);
@@ -175,10 +176,14 @@ export default function TransactionEditDialogV38({
   }, [open, transaction, wallets]);
 
   useEffect(() => {
-    if (open && !selectedWallet && wallets.length > 0) {
-      setSelectedWallet(String(wallets[0].id));
-    }
-  }, [open, selectedWallet, wallets]);
+    if (!open || !transaction || wallets.length === 0) return;
+    setSelectedWallet((current) => {
+      if (current && wallets.some((w) => String(w.id) === String(current))) {
+        return current;
+      }
+      return resolveTransactionWalletId(transaction, wallets);
+    });
+  }, [open, transaction, wallets]);
 
   useEffect(() => {
     return () => {
@@ -868,7 +873,7 @@ export default function TransactionEditDialogV38({
                     className="w-full min-h-[48px] rounded-2xl px-4 py-3 text-sm font-medium outline-none"
                   >
                     {wallets.map((wallet) => (
-                      <option key={wallet.id} value={wallet.id}>
+                      <option key={wallet.id} value={String(wallet.id)}>
                         {wallet.name}
                         {wallet.current_balance != null ? ` · ${rupiah(wallet.current_balance)}` : ''}
                       </option>
