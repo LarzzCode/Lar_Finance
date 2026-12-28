@@ -37,7 +37,11 @@ export default function DynamicIslandV42() {
 
   const [pill, setPill] = useState(null);
   const [paused, setPaused] = useState(false);
+  const [remainingMs, setRemainingMs] = useState(0);
+  const [timerKey, setTimerKey] = useState(0);
   const timerRef = useRef(null);
+  const startedAtRef = useRef(0);
+  const remainingMsRef = useRef(0);
 
   useEffect(() => {
     locationPathRef.current = location.pathname;
@@ -45,14 +49,36 @@ export default function DynamicIslandV42() {
 
   const dismiss = useCallback(() => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
+    remainingMsRef.current = 0;
+    setRemainingMs(0);
     setPill(null);
     setPaused(false);
   }, []);
+
+  const pauseTimer = useCallback(() => {
+    if (!pill || paused) return;
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    const elapsed = Math.max(0, Date.now() - startedAtRef.current);
+    const nextRemaining = Math.max(2500, remainingMsRef.current - elapsed);
+    remainingMsRef.current = nextRemaining;
+    setRemainingMs(nextRemaining);
+    setPaused(true);
+  }, [pill, paused]);
+
+  const resumeTimer = useCallback(() => {
+    if (!pill || !paused) return;
+    setPaused(false);
+    setTimerKey((k) => k + 1);
+  }, [pill, paused]);
 
   const present = useCallback((detail = {}) => {
     if (!detail?.title && !detail?.subtitle) return;
     if (timerRef.current) window.clearTimeout(timerRef.current);
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const durationMs = Math.max(3000, Number(detail.durationMs || 7000));
+    remainingMsRef.current = durationMs;
+    setRemainingMs(durationMs);
+    setTimerKey((k) => k + 1);
     setPaused(false);
     setPill({
       id,
@@ -65,17 +91,18 @@ export default function DynamicIslandV42() {
       onAction: typeof detail.onAction === 'function' ? detail.onAction : null,
       routeTo: detail.routeTo || '',
       openInbox: Boolean(detail.openInbox),
-      durationMs: Math.max(2200, Number(detail.durationMs || 4600)),
+      durationMs,
     });
   }, []);
 
   useEffect(() => {
     if (!pill || paused) return undefined;
-    timerRef.current = window.setTimeout(() => setPill(null), pill.durationMs);
+    startedAtRef.current = Date.now();
+    timerRef.current = window.setTimeout(() => setPill(null), remainingMsRef.current);
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
-  }, [pill, paused]);
+  }, [pill, paused, timerKey]);
 
   useEffect(() => {
     const handler = (event) => present(event?.detail || {});
@@ -102,7 +129,7 @@ export default function DynamicIslandV42() {
             type: row.type,
             actionLabel: 'Catat',
             openInbox: true,
-            durationMs: 6500,
+            durationMs: 15000,
           });
         }
       )
@@ -123,7 +150,7 @@ export default function DynamicIslandV42() {
             type: null,
             actionLabel: 'Lihat',
             routeTo: row.description ? `/rekap?q=${encodeURIComponent(row.description)}` : '/rekap',
-            durationMs: 6000,
+            durationMs: 12000,
           });
         }
       )
@@ -158,6 +185,7 @@ export default function DynamicIslandV42() {
 
   const meta = TONE_META[pill?.tone] || TONE_META.success;
   const Icon = meta.icon;
+  const progressRatio = pill ? Math.min(1, Math.max(0, remainingMs / pill.durationMs)) : 0;
 
   return (
     <div
@@ -171,10 +199,13 @@ export default function DynamicIslandV42() {
             initial={{ opacity: 0, y: -18, scale: 0.72 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -14, scale: 0.78 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.85 }}
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-            className="pointer-events-auto relative overflow-hidden w-full rounded-[26px] bg-slate-950/92 text-white border border-white/12 shadow-[0_18px_50px_rgba(2,6,23,0.46)] backdrop-blur-2xl px-3.5 py-2.5 flex items-center gap-3"
+            transition={{ type: 'spring', stiffness: 300, damping: 28, mass: 0.95 }}
+            onMouseEnter={pauseTimer}
+            onMouseLeave={resumeTimer}
+            onFocusCapture={pauseTimer}
+            onBlurCapture={resumeTimer}
+            style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
+            className="pointer-events-auto relative overflow-hidden w-full rounded-[26px] bg-[#090d18]/[0.96] text-white border border-white/15 ring-1 ring-black/40 shadow-[0_20px_54px_rgba(2,6,23,0.62)] backdrop-blur-xl px-4 py-3 flex items-center gap-3"
           >
             <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${meta.badge}`}>
               <Icon size={16} aria-hidden="true" />
@@ -182,7 +213,7 @@ export default function DynamicIslandV42() {
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold truncate text-white">{pill.title}</p>
+                <p className="text-[13px] font-semibold truncate text-white">{pill.title}</p>
                 {pill.amount != null && Number.isFinite(pill.amount) && (
                   <span
                     className={`lf-money text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums ${
@@ -195,7 +226,7 @@ export default function DynamicIslandV42() {
                 )}
               </div>
               {pill.subtitle && (
-                <p className="text-[10.5px] text-slate-300/90 truncate mt-0.5">{pill.subtitle}</p>
+                <p className="text-[11px] text-slate-200 truncate mt-0.5">{pill.subtitle}</p>
               )}
             </div>
 
@@ -203,7 +234,7 @@ export default function DynamicIslandV42() {
               <button
                 type="button"
                 onClick={handleAction}
-                className="shrink-0 min-h-[34px] px-3 rounded-full bg-white text-slate-950 text-[11px] font-semibold hover:bg-slate-200 transition active:scale-[0.96]"
+                className="shrink-0 min-h-[38px] px-3.5 rounded-full bg-[#ffffff] text-[#090d18] text-xs font-semibold hover:bg-[#e2e8f0] transition active:scale-[0.96]"
               >
                 {pill.actionLabel}
               </button>
@@ -213,17 +244,18 @@ export default function DynamicIslandV42() {
               type="button"
               onClick={dismiss}
               aria-label="Tutup notifikasi"
-              className="shrink-0 w-7 h-7 rounded-full text-slate-400 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition"
+              className="shrink-0 w-8 h-8 rounded-full text-slate-300 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition"
             >
-              <X size={13} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </button>
 
             {/* Progress hairline */}
             <motion.span
+              key={`${pill.id}-${timerKey}-${paused ? 'p' : 'r'}`}
               aria-hidden="true"
-              initial={{ scaleX: 1 }}
-              animate={{ scaleX: paused ? 1 : 0 }}
-              transition={{ duration: paused ? 0.1 : pill.durationMs / 1000, ease: 'linear' }}
+              initial={{ scaleX: progressRatio }}
+              animate={{ scaleX: paused ? progressRatio : 0 }}
+              transition={{ duration: paused ? 0 : remainingMs / 1000, ease: 'linear' }}
               className={`absolute bottom-0 left-3 right-3 h-[2px] origin-left rounded-full opacity-75 ${meta.bar}`}
             />
           </motion.div>

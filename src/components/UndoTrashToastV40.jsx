@@ -35,7 +35,8 @@ function UndoToastContent({ toastInstance, supabase, user, trashIds, message, on
 
   return (
     <div
-      className={`pointer-events-auto flex items-center justify-between gap-3 rounded-2xl bg-slate-900/92 text-white border border-white/12 px-4 py-3 shadow-2xl backdrop-blur-xl max-w-[92vw] sm:max-w-md transition-all ${
+      style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
+      className={`pointer-events-auto flex items-center justify-between gap-3 rounded-2xl bg-[#090d18]/[0.96] text-white border border-white/15 px-4 py-3 shadow-2xl backdrop-blur-xl max-w-[92vw] sm:max-w-md transition-all ${
         toastInstance.visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
       }`}
       role="status"
@@ -49,7 +50,7 @@ function UndoToastContent({ toastInstance, supabase, user, trashIds, message, on
           type="button"
           disabled={restoring}
           onClick={handleUndo}
-          className="shrink-0 min-h-[34px] px-3 py-1.5 rounded-xl bg-white text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-200 transition disabled:opacity-55"
+          className="shrink-0 min-h-[34px] px-3 py-1.5 rounded-xl bg-[#ffffff] text-[#090d18] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#e2e8f0] transition disabled:opacity-55"
         >
           <Undo2 size={13} aria-hidden="true" />
           <span>{restoring ? '…' : 'Urungkan'}</span>
