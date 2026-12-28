@@ -5,6 +5,7 @@ import {
   Check,
   Inbox,
   Settings2,
+  ShieldCheck,
   Smartphone,
   Trash2,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { showDynamicIsland } from '../lib/iosMotionV42';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
 import NativeModalDialog from './NativeModalDialog';
@@ -50,6 +52,7 @@ export default function AutoInboxSheetV41({
   const [transactionDate, setTransactionDate] = useState('');
   const [walletId, setWalletId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [trustMerchant, setTrustMerchant] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState('');
 
@@ -72,6 +75,7 @@ export default function AutoInboxSheetV41({
     setTransactionDate(item.transaction_date || format(new Date(), 'yyyy-MM-dd'));
     setWalletId(validWallet);
     setCategoryId(validCat);
+    setTrustMerchant(false);
   };
 
   useEffect(() => {
@@ -157,6 +161,7 @@ export default function AutoInboxSheetV41({
       p_description: description.trim() || null,
       p_transaction_date: transactionDate || null,
       p_tags: Array.isArray(activeItem.tags) ? activeItem.tags : [],
+      p_trust_merchant: trustMerchant,
     });
     setSaving(false);
 
@@ -166,7 +171,14 @@ export default function AutoInboxSheetV41({
     }
 
     const label = description.trim() || 'Transaksi';
-    toast.success(`Tersimpan · ${label}`);
+    toast.success(trustMerchant ? `Tersimpan · Auto-Approve aktif untuk "${label}"` : `Tersimpan · ${label}`);
+    showDynamicIsland({
+      tone: formType === 'income' ? 'income' : 'expense',
+      title: label,
+      subtitle: trustMerchant ? 'Tersimpan · Auto-Approve aktif' : 'Tersimpan dari Kotak Masuk',
+      amount: numericAmount,
+      type: formType,
+    });
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
@@ -430,6 +442,50 @@ export default function AutoInboxSheetV41({
               })}
             </div>
           </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={trustMerchant}
+            onClick={() => setTrustMerchant((prev) => !prev)}
+            className={`w-full min-h-[52px] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-left border transition ${
+              trustMerchant
+                ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-900 dark:text-emerald-100'
+                : 'bg-white/50 dark:bg-white/[.04] border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white/75 dark:hover:bg-white/[.07]'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                  trustMerchant
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-900/[0.06] dark:bg-white/[0.08] text-slate-500 dark:text-slate-300'
+                }`}
+              >
+                <ShieldCheck size={15} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold truncate">
+                  Percayai merchant ini
+                </span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  Auto-Approve notif berikutnya tanpa mampir antrean
+                </span>
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                trustMerchant ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                  trustMerchant ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
 
           <div className="grid grid-cols-[1fr_auto] gap-2 pt-2">
             <button

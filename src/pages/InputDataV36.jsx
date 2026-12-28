@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import {
@@ -40,6 +40,8 @@ import {
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
+import { showDynamicIsland } from '../lib/iosMotionV42';
+import { recordMerchantMemory } from '../lib/merchantMemoryV42';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import { dispatchUiEvent, evaluateAmountExpression, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import AmountCalculatorBarV40 from '../components/AmountCalculatorBarV40';
@@ -55,12 +57,17 @@ export default function InputDataV36() {
   usePrivacy();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const initialNavPreset = location.state?.preset || null;
   const pendingPresetRef = useRef(initialNavPreset);
+  const queryWalletRef = useRef(searchParams.get('wallet') || '');
+  const queryType = searchParams.get('type');
 
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
-  const [type, setType] = useState(initialNavPreset?.type === 'income' ? 'income' : 'expense');
+  const [type, setType] = useState(
+    initialNavPreset?.type === 'income' || queryType === 'income' ? 'income' : 'expense'
+  );
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [time, setTime] = useState('');
@@ -202,10 +209,14 @@ export default function InputDataV36() {
         setCategoryManual(false);
         setMatchedRule(null);
       }
+      const requestedWallet = queryWalletRef.current;
+      queryWalletRef.current = '';
       setSelectedWallet((current) =>
-        calculated.some((wallet) => String(wallet.id) === String(current))
-          ? current
-          : calculated[0]?.id || ''
+        requestedWallet && calculated.some((wallet) => String(wallet.id) === String(requestedWallet))
+          ? String(requestedWallet)
+          : calculated.some((wallet) => String(wallet.id) === String(current))
+            ? current
+            : calculated[0]?.id || ''
       );
     }
 
@@ -586,6 +597,28 @@ export default function InputDataV36() {
 
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+
+    const savedRow = rowsToInsert[0];
+    if (!splitMode && savedRow?.description) {
+      recordMerchantMemory(supabase, user.id, {
+        description: savedRow.description,
+        type,
+        categoryId: savedRow.category_id,
+        walletId: savedRow.wallet_id,
+      }).catch(() => {
+        // Non-blocking merchant learning
+      });
+    }
+
+    showDynamicIsland({
+      tone: type === 'income' ? 'income' : 'expense',
+      title: splitMode
+        ? `Split ${splits.length} kategori tersimpan`
+        : savedRow?.description || (type === 'income' ? 'Pemasukan tersimpan' : 'Pengeluaran tersimpan'),
+      subtitle: splitMode ? 'Tersimpan ke cashflow' : 'Dicatat & saldo diperbarui',
+      amount: splitMode ? rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0) : savedRow?.amount,
+      type,
+    });
 
     if (keepOpen) {
       toast.success('Tersimpan · Silakan catat transaksi berikutnya');

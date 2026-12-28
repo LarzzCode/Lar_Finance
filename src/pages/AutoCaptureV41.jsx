@@ -22,7 +22,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { usePrivacy } from '../context/PrivacyContext';
-import { rupiah } from '../lib/financeDataV35';
+import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import {
   buildGmailAppsScriptTemplate,
   buildMacroDroidBodyTemplate,
@@ -38,6 +38,7 @@ import {
 } from '../lib/bankNotifParserV41';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
+import MerchantMemoryPanelV42 from '../components/MerchantMemoryPanelV42';
 
 const STEPS = [
   { id: 1, title: 'Buat kunci' },
@@ -89,6 +90,7 @@ export default function AutoCaptureV41() {
 
   // Step 5 live test state
   const [wallets, setWallets] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [connectedEvent, setConnectedEvent] = useState(null);
   const [baselineInboxIds, setBaselineInboxIds] = useState(() => new Set());
   const baselineLoadedRef = useRef(false);
@@ -102,14 +104,16 @@ export default function AutoCaptureV41() {
   const loadKeyAndWallets = useCallback(async () => {
     if (!userId) return;
     setLoadingKey(true);
-    const [keyRes, walletRes, inboxRes] = await Promise.all([
+    const [keyRes, walletRes, categoryRes, inboxRes] = await Promise.all([
       fetchActiveCaptureKey(supabase, userId),
       supabase.from('wallets').select('id, name').eq('user_id', userId).order('created_at'),
+      loadAccessibleCategories(supabase, userId),
       supabase.from('transaction_inbox').select('id').eq('user_id', userId),
     ]);
     if (keyRes.error) toast.error(keyRes.error.message || 'Gagal membaca status kunci');
     setKeyRecord(keyRes.data || null);
     setWallets(walletRes.data || []);
+    setCategories(categoryRes.data || []);
     if (!baselineLoadedRef.current && inboxRes.data) {
       setBaselineInboxIds(new Set(inboxRes.data.map((r) => r.id)));
       baselineLoadedRef.current = true;
@@ -280,6 +284,17 @@ export default function AutoCaptureV41() {
         }
         if (json.duplicate) {
           toast.success('Anti-duplikat aktif: notifikasi serupa baru saja masuk!');
+        } else if (json.auto_approved) {
+          setConnectedEvent({
+            id: json.transaction_id || `sim-${Date.now()}`,
+            type: parsedPreview.type,
+            amount: parsedPreview.amount,
+            description: parsedPreview.description,
+            source_app: simApp,
+            autoApproved: true,
+          });
+          toast.success(`Auto-Approved! Langsung masuk cashflow: ${json.display || parsedPreview.description}`);
+          dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
         } else {
           setConnectedEvent({
             id: json.inbox_id || `sim-${Date.now()}`,
@@ -781,13 +796,18 @@ export default function AutoCaptureV41() {
                 <div className="rounded-2xl bg-emerald-500/12 border border-emerald-500/25 p-5 space-y-3">
                   <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 size={20} aria-hidden="true" />
-                    <p className="font-semibold text-sm">Tersambung! Notifikasi berhasil diterima</p>
+                    <p className="font-semibold text-sm">
+                      {connectedEvent.autoApproved
+                        ? 'Auto-Approved! Langsung masuk cashflow'
+                        : 'Tersambung! Notifikasi berhasil diterima'}
+                    </p>
                   </div>
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-white/70 dark:bg-slate-900/60 px-4 py-3">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold truncate">{connectedEvent.description}</p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         Sumber: {connectedEvent.source_app || 'Bank'}
+                        {connectedEvent.autoApproved ? ' · Merchant tepercaya' : ''}
                       </p>
                     </div>
                     <p className={`lf-money text-base font-semibold whitespace-nowrap ${connectedEvent.type === 'income' ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
@@ -947,6 +967,10 @@ export default function AutoCaptureV41() {
             )}
           </div>
         </section>
+
+        <div className="mt-6">
+          <MerchantMemoryPanelV42 user={user} wallets={wallets} categories={categories} />
+        </div>
       </div>
     </main>
   );

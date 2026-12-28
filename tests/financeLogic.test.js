@@ -75,6 +75,15 @@ import {
   buildCashflowSankeyData,
   buildCategoryDonutData,
 } from '../src/lib/visualAnalyticsV41.js';
+import {
+  normalizeMerchantKey,
+  resolveLearnedSuggestion,
+  shouldAutoApproveMerchant,
+} from '../src/lib/merchantMemoryV42.js';
+import {
+  computeWalletStackLayout,
+  splitRollingNumberTokens,
+} from '../src/lib/iosMotionV42.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -1206,4 +1215,114 @@ describe('Visual Analytics V4.1 (Donut & Cashflow Sankey)', () => {
     assert.equal(buildCashflowSankeyData([]).isEmpty, true);
   });
 });
+
+describe('Merchant Memory & Trusted Auto-Approve V4.2 (merchantMemoryV42)', () => {
+  it('normalizes merchant keys consistently across punctuation, spacing, and casing', () => {
+    assert.equal(normalizeMerchantKey('  Kopi Kenangan - Senayan! '), 'kopi kenangan senayan');
+    assert.equal(normalizeMerchantKey('QRIS_BCA/Indomaret.001'), 'qris bca indomaret 001');
+    assert.equal(normalizeMerchantKey(''), '');
+    assert.equal(normalizeMerchantKey(null), '');
+  });
+
+  it('approves automatically only when merchant is trusted and category + wallet resolve', () => {
+    assert.equal(
+      shouldAutoApproveMerchant({ auto_approve: true }, { resolvedCategoryId: 5, resolvedWalletId: 'w1' }),
+      true
+    );
+    assert.equal(
+      shouldAutoApproveMerchant({ auto_approve: false }, { resolvedCategoryId: 5, resolvedWalletId: 'w1' }),
+      false
+    );
+    assert.equal(
+      shouldAutoApproveMerchant({ auto_approve: true }, { resolvedCategoryId: null, resolvedWalletId: 'w1' }),
+      false
+    );
+    assert.equal(
+      shouldAutoApproveMerchant({ auto_approve: true }, { resolvedCategoryId: 5, resolvedWalletId: null }),
+      false
+    );
+    assert.equal(shouldAutoApproveMerchant(null, { resolvedCategoryId: 5, resolvedWalletId: 'w1' }), false);
+  });
+
+  it('prioritizes trusted or repeated memory over manual rules and guards category type', () => {
+    const categories = [
+      { id: 10, name: 'Kopi', type: 'expense' },
+      { id: 11, name: 'Makan', type: 'expense' },
+      { id: 20, name: 'Gaji', type: 'income' },
+    ];
+
+    // Trusted memory overrides rule
+    assert.equal(
+      resolveLearnedSuggestion({ category_id: 10, hit_count: 1, auto_approve: true }, { category_id: 11 }, categories, 'expense'),
+      10
+    );
+    // Repeated memory (hit_count >= 2) overrides rule
+    assert.equal(
+      resolveLearnedSuggestion({ category_id: 10, hit_count: 2, auto_approve: false }, { category_id: 11 }, categories, 'expense'),
+      10
+    );
+    // Single untrusted memory defers to explicit rule
+    assert.equal(
+      resolveLearnedSuggestion({ category_id: 10, hit_count: 1, auto_approve: false }, { category_id: 11 }, categories, 'expense'),
+      11
+    );
+    // Single untrusted memory is used when no rule matches
+    assert.equal(
+      resolveLearnedSuggestion({ category_id: 10, hit_count: 1, auto_approve: false }, null, categories, 'expense'),
+      10
+    );
+    // Type mismatch is rejected
+    assert.equal(
+      resolveLearnedSuggestion({ category_id: 20, hit_count: 5, auto_approve: true }, null, categories, 'expense'),
+      null
+    );
+  });
+});
+
+describe('iOS Fluid Motion Helpers V4.2 (iosMotionV42)', () => {
+  it('splits formatted currency strings into stable right-aligned rolling digit tokens', () => {
+    const tokens = splitRollingNumberTokens('Rp12.500');
+    assert.equal(tokens.length, 8);
+    assert.equal(tokens[0].isDigit, false);
+    assert.equal(tokens[0].char, 'R');
+    assert.equal(tokens[2].isDigit, true);
+    assert.equal(tokens[2].digit, 1);
+    assert.equal(tokens[2].placeFromRight, 4);
+    assert.equal(tokens[2].key, 'd-4');
+    assert.equal(tokens[4].isDigit, false);
+    assert.equal(tokens[4].char, '.');
+    assert.equal(tokens[7].digit, 0);
+    assert.equal(tokens[7].placeFromRight, 0);
+    assert.equal(tokens[7].key, 'd-0');
+    assert.deepEqual(splitRollingNumberTokens(''), []);
+  });
+
+  it('computes Apple Wallet 3D stacked card layout with circular active index and peek limit', () => {
+    assert.deepEqual(computeWalletStackLayout(0, 0), []);
+
+    const layout = computeWalletStackLayout(5, 1, 4);
+    assert.equal(layout.length, 5);
+    const active = layout.find((item) => item.index === 1);
+    assert.equal(active.isActive, true);
+    assert.equal(active.stackPos, 0);
+    assert.equal(active.scale, 1);
+    assert.equal(active.opacity, 1);
+    assert.equal(active.zIndex, 5);
+
+    const next = layout.find((item) => item.index === 2);
+    assert.equal(next.stackPos, 1);
+    assert.ok(next.scale < active.scale);
+    assert.ok(next.y < active.y);
+
+    // Negative index wraps safely around total
+    const wrapped = computeWalletStackLayout(3, -1);
+    assert.equal(wrapped.find((item) => item.isActive).index, 2);
+
+    // Cards past maxPeek are hidden
+    const six = computeWalletStackLayout(6, 0, 3);
+    assert.equal(six.find((item) => item.index === 4).visible, false);
+    assert.equal(six.find((item) => item.index === 4).opacity, 0);
+  });
+});
+
 

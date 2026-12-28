@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories } from '../lib/financeDataV35';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import MerchantMemoryPanelV42 from '../components/MerchantMemoryPanelV42';
 
 const emptyForm = {
   name: '',
@@ -263,6 +264,10 @@ export default function AutomationRulesV35() {
             ))}
           </section>
         )}
+
+        <div className="mt-8">
+          <MerchantMemoryPanelV42 user={user} wallets={wallets} categories={categories} />
+        </div>
       </div>
 
       <AnimatePresence>

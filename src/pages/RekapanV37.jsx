@@ -51,6 +51,7 @@ import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { showDynamicIsland } from '../lib/iosMotionV42';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import CashflowSankeyV41 from '../components/CashflowSankeyV41';
 import CategoryIcon from '../components/CategoryIcon';
@@ -58,7 +59,9 @@ import { ReportListSkeletonV40 } from '../components/GlassSkeletonV40';
 import InteractiveDonutChartV41 from '../components/InteractiveDonutChartV41';
 import NativeModalDialog from '../components/NativeModalDialog';
 import SwipeableTxRowV40 from '../components/SwipeableTxRowV40';
+import TransactionDetailDialogV42 from '../components/TransactionDetailDialogV42';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
+import TxContextMenuV42 from '../components/TxContextMenuV42';
 import { showUndoTrashToast } from '../components/UndoTrashToastV40';
 
 const getGroupMeta = (dateString, timeframe) => {
@@ -137,6 +140,8 @@ export default function RekapanV37() {
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
+  const [detailTx, setDetailTx] = useState(null);
+  const [contextTx, setContextTx] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [showCharts, setShowCharts] = useState(() => {
@@ -403,6 +408,13 @@ export default function RekapanV37() {
 
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    showDynamicIsland({
+      tone: tx.categories?.type === 'income' ? 'income' : 'expense',
+      title: clonedRow.description,
+      subtitle: 'Diduplikat ke hari ini',
+      amount: clonedRow.amount,
+      type: tx.categories?.type === 'income' ? 'income' : 'expense',
+    });
     toast.success(`Diduplikat ke hari ini · ${rupiah(clonedRow.amount)}`);
     load({ silent: true });
   };
@@ -430,6 +442,13 @@ export default function RekapanV37() {
 
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    showDynamicIsland({
+      tone: 'trash',
+      title: label,
+      subtitle: 'Dipindahkan ke Trash (30 hari)',
+      amount: tx.amount,
+      type: null,
+    });
     showUndoTrashToast({
       supabase,
       user,
@@ -1324,12 +1343,13 @@ export default function RekapanV37() {
                           disabled={saving}
                           onDuplicate={() => handleDuplicateTx(tx)}
                           onDelete={() => handleTrashTx(tx)}
+                          onLongPress={() => setContextTx(tx)}
                           className="lf-tx-row"
                         >
                           <div className="w-full py-2.5 px-2 sm:px-3 flex items-center justify-between gap-2 hover:bg-white/35 dark:hover:bg-white/[.03] rounded-2xl transition-colors">
                             <button
                               type="button"
-                              onClick={() => openEdit(tx)}
+                              onClick={() => setDetailTx(tx)}
                               className="py-1 flex items-center justify-between gap-3 text-left min-w-0 flex-1"
                             >
                               <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -1490,6 +1510,26 @@ export default function RekapanV37() {
         onClose={closeEdit}
         onSaved={() => load({ silent: true })}
         onOpenReceiptPreview={(url, title) => setReceiptViewer({ open: true, url, title })}
+      />
+
+      <TransactionDetailDialogV42
+        open={Boolean(detailTx)}
+        transaction={detailTx}
+        onClose={() => setDetailTx(null)}
+        onEdit={(tx) => openEdit(tx)}
+        onDuplicate={(tx) => handleDuplicateTx(tx)}
+        onDelete={(tx) => handleTrashTx(tx)}
+        onViewReceipt={(tx) => openReceiptViewer(tx)}
+      />
+
+      <TxContextMenuV42
+        transaction={contextTx}
+        onClose={() => setContextTx(null)}
+        onViewDetail={(tx) => setDetailTx(tx)}
+        onEdit={(tx) => openEdit(tx)}
+        onDuplicate={(tx) => handleDuplicateTx(tx)}
+        onViewReceipt={(tx) => openReceiptViewer(tx)}
+        onDelete={(tx) => handleTrashTx(tx)}
       />
 
       <NativeModalDialog

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRightLeft, CalendarDays, CheckCircle2, WalletCards } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { showDynamicIsland } from '../lib/iosMotionV42';
 
 export default function TransferV35() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialFromRef = useRef(searchParams.get('from') || '');
   const [wallets, setWallets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -32,9 +35,17 @@ export default function TransferV35() {
     }
     const calculated = calculateWalletBalances(walletRes.data || [], txRes.data || [], transferRes.data || [], adjustmentRes.data || []);
     setWallets(calculated);
+    const requestedFrom = initialFromRef.current;
+    initialFromRef.current = '';
     setForm((current) => {
-      const from = calculated.some((item) => String(item.id) === String(current.from)) ? current.from : calculated[0]?.id || '';
-      const to = calculated.some((item) => String(item.id) === String(current.to) && String(item.id) !== String(from)) ? current.to : calculated.find((item) => String(item.id) !== String(from))?.id || '';
+      const from = requestedFrom && calculated.some((item) => String(item.id) === String(requestedFrom))
+        ? requestedFrom
+        : calculated.some((item) => String(item.id) === String(current.from))
+          ? current.from
+          : calculated[0]?.id || '';
+      const to = calculated.some((item) => String(item.id) === String(current.to) && String(item.id) !== String(from))
+        ? current.to
+        : calculated.find((item) => String(item.id) !== String(from))?.id || '';
       return { ...current, from, to };
     });
     setLoading(false);
@@ -69,6 +80,13 @@ export default function TransferV35() {
     setSaving(false);
     if (error) return toast.error(error.message);
     toast.success(`Transfer ke ${target.name} berhasil`);
+    showDynamicIsland({
+      tone: 'transfer',
+      title: `${source.name} → ${target.name}`,
+      subtitle: 'Transfer antar dompet berhasil',
+      amount,
+      type: null,
+    });
     triggerAutoSheetsSync(supabase, user);
     navigate('/wallet');
   };

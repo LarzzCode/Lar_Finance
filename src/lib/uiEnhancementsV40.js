@@ -4,6 +4,8 @@ export const UI_EVENTS = {
   OPEN_COMMAND_PALETTE: 'larfinance:open-command-palette',
   TRANSACTIONS_CHANGED: 'larfinance:transactions-changed',
   INBOX_CHANGED: 'larfinance:inbox-changed',
+  OPEN_INBOX_SHEET: 'larfinance:open-inbox-sheet',
+  DYNAMIC_ISLAND: 'larfinance:dynamic-island',
   APPEARANCE_CHANGED: 'larfinance:appearance-changed',
 };
 
@@ -133,6 +135,12 @@ export function resolveEffectiveDark(mode, systemPrefersDark = false) {
 const dashboardStorageKey = (userId) => `lar-finance-dashboard-layout:${userId}`;
 
 export const DEFAULT_DASHBOARD_WIDGETS = [
+  {
+    id: 'walletStack',
+    label: 'Apple Wallet Card Stack',
+    description: 'Tumpukan kartu rekening 3D interaktif dengan tombol cepat',
+    visible: true,
+  },
   {
     id: 'forecast',
     label: 'Proyeksi & Safe-to-Spend',

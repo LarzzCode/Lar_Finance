@@ -17,6 +17,7 @@ import MonthlyBackupReminder from './components/MonthlyBackupReminder';
 import DailyCheckinReminderV39 from './components/DailyCheckinReminderV39';
 import CommandPaletteV40 from './components/CommandPaletteV40';
 import ConfirmSheetV40 from './components/ConfirmSheetV40';
+import DynamicIslandV42 from './components/DynamicIslandV42';
 import MobileGesturesShellV40 from './components/MobileGesturesShellV40';
 import { RouteSkeletonV40 } from './components/GlassSkeletonV40';
 
@@ -204,6 +205,7 @@ function AppLayout({ children }) {
           </Suspense>
         </div>
       </MobileGesturesShellV40>
+      {user && !authScreen && <DynamicIslandV42 />}
       {user && !authScreen && <CommandPaletteV40 />}
       {user && !authScreen && <PwaInstallPrompt />}
       {user && !authScreen && <DailyCheckinReminderV39 />}

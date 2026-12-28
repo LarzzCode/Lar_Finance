@@ -1,25 +1,52 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, Trash2 } from 'lucide-react';
+import { triggerLightHaptic } from '../lib/iosMotionV42';
 
 const LOCK_THRESHOLD = 10;
+const LONG_PRESS_MOVE_LIMIT = 8;
+const LONG_PRESS_MS = 420;
 const TRIGGER_THRESHOLD = 64;
 const MAX_OFFSET = 88;
 
 export default function SwipeableTxRowV40({
   onDuplicate,
   onDelete,
+  onLongPress,
   disabled = false,
   className = '',
   children,
 }) {
   const startRef = useRef({ x: 0, y: 0, locked: null, active: false });
+  const longPressTimerRef = useRef(null);
+  const suppressClickRef = useRef(false);
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearLongPress(), []);
 
   const handleTouchStart = (event) => {
     if (disabled || event.touches.length !== 1) return;
     const touch = event.touches[0];
     startRef.current = { x: touch.clientX, y: touch.clientY, locked: null, active: true };
+    suppressClickRef.current = false;
+
+    if (typeof onLongPress === 'function') {
+      clearLongPress();
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        startRef.current.active = false;
+        suppressClickRef.current = true;
+        triggerLightHaptic(12);
+        onLongPress();
+      }, LONG_PRESS_MS);
+    }
   };
 
   const handleTouchMove = (event) => {
@@ -27,6 +54,10 @@ export default function SwipeableTxRowV40({
     const touch = event.touches[0];
     const dx = touch.clientX - startRef.current.x;
     const dy = touch.clientY - startRef.current.y;
+
+    if (Math.abs(dx) > LONG_PRESS_MOVE_LIMIT || Math.abs(dy) > LONG_PRESS_MOVE_LIMIT) {
+      clearLongPress();
+    }
 
     if (startRef.current.locked === null) {
       if (Math.abs(dx) < LOCK_THRESHOLD && Math.abs(dy) < LOCK_THRESHOLD) return;
@@ -45,6 +76,7 @@ export default function SwipeableTxRowV40({
   };
 
   const finishTouch = () => {
+    clearLongPress();
     const wasLockedX = startRef.current.locked === 'x';
     const finalOffset = offsetX;
     startRef.current = { x: 0, y: 0, locked: null, active: false };
@@ -57,6 +89,20 @@ export default function SwipeableTxRowV40({
     } else if (finalOffset <= -TRIGGER_THRESHOLD && typeof onDelete === 'function') {
       onDelete();
     }
+  };
+
+  const handleClickCapture = (event) => {
+    if (suppressClickRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClickRef.current = false;
+    }
+  };
+
+  const handleContextMenu = (event) => {
+    if (disabled || typeof onLongPress !== 'function') return;
+    event.preventDefault();
+    onLongPress();
   };
 
   return (
@@ -88,6 +134,8 @@ export default function SwipeableTxRowV40({
         onTouchMove={handleTouchMove}
         onTouchEnd={finishTouch}
         onTouchCancel={finishTouch}
+        onClickCapture={handleClickCapture}
+        onContextMenu={handleContextMenu}
         style={{
           transform: offsetX ? `translate3d(${offsetX}px, 0, 0)` : undefined,
           transition: dragging ? 'none' : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',

@@ -3,6 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   findMatchingRule,
   matchWalletForBankApp,
+  normalizeMerchantKey,
   parseBankNotification,
 } from './parser.ts';
 
@@ -129,13 +130,14 @@ Deno.serve(async (req: Request) => {
   }
 
   const userId = String(keyRow.user_id);
+  const merchantKey = normalizeMerchantKey(parsed.description);
 
   // Deduplicate identical notifications within the same 5-minute window
   const fiveMinBucket = Math.floor(now.getTime() / (5 * 60 * 1000));
   const dedupeSource = `${userId}|${parsed.bankKey}|${parsed.type}|${parsed.amount}|${parsed.description.toLowerCase()}|${fiveMinBucket}`;
   const dedupeHash = await sha256Hex(dedupeSource);
 
-  const [walletRes, ruleRes, categoryRes] = await Promise.all([
+  const [walletRes, ruleRes, categoryRes, memoryRes] = await Promise.all([
     supabaseAdmin.from('wallets').select('id, name').eq('user_id', userId).order('created_at'),
     supabaseAdmin
       .from('category_rules')
@@ -147,6 +149,15 @@ Deno.serve(async (req: Request) => {
       .from('categories')
       .select('id, type')
       .or(`user_id.eq.${userId},user_id.is.null`),
+    merchantKey.length >= 2
+      ? supabaseAdmin
+        .from('merchant_memory')
+        .select('id, merchant_key, category_id, wallet_id, hit_count, auto_approve')
+        .eq('user_id', userId)
+        .eq('merchant_key', merchantKey)
+        .eq('tx_type', parsed.type)
+        .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   const wallets = (walletRes.data || []) as Array<{ id: string; name: string | null }>;
@@ -160,21 +171,120 @@ Deno.serve(async (req: Request) => {
     is_active: boolean;
   }>;
   const categories = (categoryRes.data || []) as Array<{ id: number; type: string }>;
+  const memory = memoryRes.data as {
+    id: string;
+    merchant_key: string;
+    category_id: number | null;
+    wallet_id: string | null;
+    hit_count: number;
+    auto_approve: boolean;
+  } | null;
 
   const matchedRule = findMatchingRule(rules, {
     type: parsed.type,
     description: `${parsed.description} ${title} ${body}`,
   });
 
-  const matchedWalletId = matchWalletForBankApp(wallets, app || parsed.sourceApp || '', `${title} ${body}`)
-    || (matchedRule?.wallet_id && wallets.some((w) => String(w.id) === String(matchedRule.wallet_id))
-      ? matchedRule.wallet_id
-      : null);
+  const isValidWallet = (wid: string | null | undefined) =>
+    Boolean(wid && wallets.some((w) => String(w.id) === String(wid)));
+  const isValidCategory = (cid: number | null | undefined) =>
+    Boolean(cid != null && categories.some((c) => Number(c.id) === Number(cid) && c.type === parsed.type));
 
-  const matchedCategoryId = matchedRule?.category_id != null
-    && categories.some((c) => Number(c.id) === Number(matchedRule.category_id) && c.type === parsed.type)
-    ? Number(matchedRule.category_id)
-    : null;
+  const matchedWalletId = matchWalletForBankApp(wallets, app || parsed.sourceApp || '', `${title} ${body}`)
+    || (isValidWallet(matchedRule?.wallet_id) ? matchedRule!.wallet_id : null)
+    || (isValidWallet(memory?.wallet_id) ? memory!.wallet_id : null);
+
+  let matchedCategoryId: number | null = null;
+  if (memory && isValidCategory(memory.category_id) && (memory.auto_approve || Number(memory.hit_count || 0) >= 2)) {
+    matchedCategoryId = Number(memory.category_id);
+  } else if (isValidCategory(matchedRule?.category_id)) {
+    matchedCategoryId = Number(matchedRule!.category_id);
+  } else if (memory && isValidCategory(memory.category_id)) {
+    matchedCategoryId = Number(memory.category_id);
+  }
+
+  const walletName = wallets.find((w) => String(w.id) === String(matchedWalletId))?.name || null;
+
+  // Trusted Auto-Approve fast path: insert directly into transactions
+  if (memory?.auto_approve === true && matchedCategoryId != null && matchedWalletId != null) {
+    const fiveMinAgoIso = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
+    const { data: existingTx } = await supabaseAdmin
+      .from('transactions')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('amount', parsed.amount)
+      .eq('description', parsed.description)
+      .eq('transaction_date', parsed.transactionDate)
+      .gte('created_at', fiveMinAgoIso)
+      .limit(1);
+
+    if (existingTx && existingTx.length > 0) {
+      return jsonResponse({
+        ok: true,
+        duplicate: true,
+        auto_approved: true,
+        message: 'Transaksi serupa baru saja dicatat otomatis (anti-duplikat)',
+      });
+    }
+
+    const approvedTags = [...new Set([...(parsed.tags || ['auto']), 'auto-approved'])];
+    const { data: txRow, error: txErr } = await supabaseAdmin
+      .from('transactions')
+      .insert([{
+        user_id: userId,
+        category_id: matchedCategoryId,
+        wallet_id: matchedWalletId,
+        amount: parsed.amount,
+        transaction_date: parsed.transactionDate,
+        description: parsed.description,
+        payment_method: walletName || parsed.bankLabel || 'Auto',
+        tags: approvedTags,
+      }])
+      .select('id')
+      .single();
+
+    if (txErr) {
+      console.error('capture-notification auto-approve insert error:', txErr.message);
+      return jsonResponse({ ok: false, error: 'Gagal mencatat otomatis ke cashflow' }, 500);
+    }
+
+    await Promise.all([
+      supabaseAdmin
+        .from('merchant_memory')
+        .update({
+          hit_count: Number(memory.hit_count || 0) + 1,
+          last_seen_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        })
+        .eq('id', memory.id)
+        .eq('user_id', userId),
+      supabaseAdmin
+        .from('inbox_capture_keys')
+        .update({
+          last_used_at: now.toISOString(),
+          capture_count: Number(keyRow.capture_count || 0) + 1,
+          updated_at: now.toISOString(),
+        })
+        .eq('id', keyRow.id)
+        .eq('user_id', userId),
+    ]);
+
+    return jsonResponse({
+      ok: true,
+      captured: true,
+      auto_approved: true,
+      transaction_id: txRow?.id,
+      display: `${parsed.description} · ${formatIdrShort(parsed.amount, parsed.type)}`,
+      parsed: {
+        type: parsed.type,
+        amount: parsed.amount,
+        description: parsed.description,
+        bankLabel: parsed.bankLabel,
+        walletName,
+        tags: approvedTags,
+      },
+    });
+  }
 
   const { data: inserted, error: insertErr } = await supabaseAdmin
     .from('transaction_inbox')
@@ -218,11 +328,10 @@ Deno.serve(async (req: Request) => {
     .eq('id', keyRow.id)
     .eq('user_id', userId);
 
-  const walletName = wallets.find((w) => String(w.id) === String(matchedWalletId))?.name || null;
-
   return jsonResponse({
     ok: true,
     captured: true,
+    auto_approved: false,
     inbox_id: inserted?.id,
     display: `${parsed.description} · ${formatIdrShort(parsed.amount, parsed.type)}`,
     parsed: {

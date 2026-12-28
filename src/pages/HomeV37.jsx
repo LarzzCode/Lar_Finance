@@ -39,9 +39,13 @@ import {
   fetchAllUserRows,
   loadAccessibleCategories,
   rupiah,
+  visibleUserTags,
+  withReceiptTag,
 } from '../lib/financeDataV35';
 import { buildFinancialForecast } from '../lib/forecastingV33';
 import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
+import { confirmDialog } from '../lib/confirmDialogV40';
+import { showDynamicIsland } from '../lib/iosMotionV42';
 import {
   dispatchUiEvent,
   loadDashboardLayout,
@@ -50,7 +54,10 @@ import {
   saveDashboardLayout,
   UI_EVENTS,
 } from '../lib/uiEnhancementsV40';
+import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
+import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
+import AppleWalletStackV42 from '../components/AppleWalletStackV42';
 import AutoInboxSheetV41 from '../components/AutoInboxSheetV41';
 import CategoryIcon from '../components/CategoryIcon';
 import DashboardMiniAnalyticsV40 from '../components/DashboardMiniAnalyticsV40';
@@ -59,7 +66,10 @@ import { DashboardSkeletonV40, GlassSkeletonBlock } from '../components/GlassSke
 import NativeModalDialog from '../components/NativeModalDialog';
 import QuickPresetsPanelV39 from '../components/QuickPresetsPanelV39';
 import DailyHabitCardV39 from '../components/DailyHabitCardV39';
+import TransactionDetailDialogV42 from '../components/TransactionDetailDialogV42';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
+import TxContextMenuV42 from '../components/TxContextMenuV42';
+import { showUndoTrashToast } from '../components/UndoTrashToastV40';
 
 const percentChange = (current, previous) => {
   if (previous <= 0) return current > 0 ? 100 : 0;
@@ -87,6 +97,9 @@ export default function HomeV37() {
   const [layoutModalOpen, setLayoutModalOpen] = useState(false);
 
   const [editingTx, setEditingTx] = useState(null);
+  const [detailTx, setDetailTx] = useState(null);
+  const [contextTx, setContextTx] = useState(null);
+  const [savingTx, setSavingTx] = useState(false);
   const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
   const [inboxItems, setInboxItems] = useState([]);
   const [inboxSheetOpen, setInboxSheetOpen] = useState(false);
@@ -199,13 +212,114 @@ export default function HomeV37() {
 
   useEffect(() => {
     const refresh = () => load({ silent: true });
+    const openInbox = () => {
+      reloadInboxOnly();
+      setInboxSheetOpen(true);
+    };
     window.addEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
     window.addEventListener(UI_EVENTS.INBOX_CHANGED, reloadInboxOnly);
+    window.addEventListener(UI_EVENTS.OPEN_INBOX_SHEET, openInbox);
     return () => {
       window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, refresh);
       window.removeEventListener(UI_EVENTS.INBOX_CHANGED, reloadInboxOnly);
+      window.removeEventListener(UI_EVENTS.OPEN_INBOX_SHEET, openInbox);
     };
   }, [load, reloadInboxOnly]);
+
+  const handleDuplicateTx = async (tx) => {
+    if (!userId || !tx || savingTx) return;
+    const now = new Date();
+    const cleanTags = visibleUserTags(tx.tags);
+    const clonedRow = {
+      user_id: userId,
+      amount: Number(tx.amount || 0),
+      transaction_date: format(now, 'yyyy-MM-dd'),
+      description: String(tx.description || tx.categories?.name || 'Transaksi').slice(0, 180),
+      category_id: tx.category_id,
+      wallet_id: tx.wallet_id,
+      payment_method: tx.payment_method || tx.wallets?.name || 'Manual',
+      tags: withReceiptTag(cleanTags, '', format(now, 'HH:mm')),
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      enqueueOfflineItem(userId, { targetTable: 'transactions', rows: [clonedRow] });
+      toast.success(`Offline · Duplikat "${clonedRow.description}" masuk antrean lokal`);
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+      return;
+    }
+
+    setSavingTx(true);
+    let result;
+    try {
+      result = await supabase.from('transactions').insert([clonedRow]);
+    } catch (err) {
+      result = { error: err };
+    }
+    setSavingTx(false);
+
+    if (result?.error) {
+      if (isNetworkFailure(result.error)) {
+        enqueueOfflineItem(userId, { targetTable: 'transactions', rows: [clonedRow] });
+        toast.success(`Koneksi terputus · Duplikat "${clonedRow.description}" masuk antrean lokal`);
+        dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+        return;
+      }
+      toast.error(result.error.message || 'Gagal menduplikat transaksi');
+      return;
+    }
+
+    triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    showDynamicIsland({
+      tone: tx.categories?.type === 'income' ? 'income' : 'expense',
+      title: clonedRow.description,
+      subtitle: 'Diduplikat ke hari ini',
+      amount: clonedRow.amount,
+      type: tx.categories?.type === 'income' ? 'income' : 'expense',
+    });
+    toast.success(`Diduplikat ke hari ini · ${rupiah(clonedRow.amount)}`);
+    load({ silent: true });
+  };
+
+  const handleTrashTx = async (tx) => {
+    if (!userId || !tx || savingTx) return;
+    const label = tx.description || tx.categories?.name || 'transaksi ini';
+    const ok = await confirmDialog({
+      title: 'Pindahkan ke Trash?',
+      message: `"${label}" akan dipindahkan ke Trash dan masih bisa dipulihkan selama 30 hari.`,
+      confirmLabel: 'Pindahkan',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    setSavingTx(true);
+    const { data: trashId, error } = await supabase.rpc('trash_transaction', { p_transaction_id: tx.id });
+    setSavingTx(false);
+
+    if (error) {
+      toast.error(error.message || 'Gagal memindahkan transaksi ke Trash');
+      return;
+    }
+
+    triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    showDynamicIsland({
+      tone: 'trash',
+      title: label,
+      subtitle: 'Dipindahkan ke Trash (30 hari)',
+      amount: tx.amount,
+      type: null,
+    });
+    showUndoTrashToast({
+      supabase,
+      user,
+      trashIds: trashId ? [trashId] : [],
+      message: 'Transaksi dipindahkan ke Trash',
+      onRestored: () => load({ silent: true }),
+    });
+    load({ silent: true });
+  };
 
   useEffect(() => {
     if (!userId) return undefined;
@@ -331,6 +445,17 @@ export default function HomeV37() {
 
   const renderWidget = (widgetId) => {
     switch (widgetId) {
+      case 'walletStack':
+        return loading ? null : (
+          <AppleWalletStackV42
+            key={widgetId}
+            wallets={walletsList}
+            transactions={allTx}
+            userId={userId}
+            onOpenTxDetail={(tx) => setDetailTx(tx)}
+            onTxLongPress={(tx) => setContextTx(tx)}
+          />
+        );
       case 'forecast':
         return loading
           ? <div key={widgetId} className="mb-5"><DashboardSkeletonV40 /></div>
@@ -485,7 +610,11 @@ export default function HomeV37() {
                     >
                       <button
                         type="button"
-                        onClick={() => setEditingTx(tx)}
+                        onClick={() => setDetailTx(tx)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setContextTx(tx);
+                        }}
                         className="flex items-center justify-between gap-3 text-left min-w-0 flex-1 py-0.5"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -844,7 +973,7 @@ export default function HomeV37() {
         </div>
       </NativeModalDialog>
 
-      {/* Direct edit modal from Recent Transactions */}
+      {/* Direct edit modal from Detail / Context Menu */}
       <TransactionEditDialogV38
         open={Boolean(editingTx)}
         transaction={editingTx}
@@ -859,6 +988,26 @@ export default function HomeV37() {
           dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
         }}
         onOpenReceiptPreview={(url, title) => setReceiptViewer({ open: true, url, title })}
+      />
+
+      <TransactionDetailDialogV42
+        open={Boolean(detailTx)}
+        transaction={detailTx}
+        onClose={() => setDetailTx(null)}
+        onEdit={(tx) => setEditingTx(tx)}
+        onDuplicate={(tx) => handleDuplicateTx(tx)}
+        onDelete={(tx) => handleTrashTx(tx)}
+        onViewReceipt={(tx) => openReceiptViewer({ stopPropagation: () => {} }, tx)}
+      />
+
+      <TxContextMenuV42
+        transaction={contextTx}
+        onClose={() => setContextTx(null)}
+        onViewDetail={(tx) => setDetailTx(tx)}
+        onEdit={(tx) => setEditingTx(tx)}
+        onDuplicate={(tx) => handleDuplicateTx(tx)}
+        onViewReceipt={(tx) => openReceiptViewer({ stopPropagation: () => {} }, tx)}
+        onDelete={(tx) => handleTrashTx(tx)}
       />
 
       {/* Receipt preview dialog */}

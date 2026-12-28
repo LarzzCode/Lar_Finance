@@ -535,3 +535,10 @@ export function findMatchingRule(
       return normalized.includes(value);
     }) || null;
 }
+
+export function normalizeMerchantKey(text = ''): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
