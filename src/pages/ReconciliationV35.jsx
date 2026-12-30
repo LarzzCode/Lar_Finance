@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 export default function ReconciliationV35() {
   const { user } = useAuth();
@@ -107,6 +108,7 @@ export default function ReconciliationV35() {
 
     toast.success('Saldo berhasil direkonsiliasi');
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     setActualBalance('');
     setReason('');
     load();

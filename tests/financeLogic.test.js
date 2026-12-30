@@ -11,6 +11,7 @@ import {
   mergeEditedTransactionTags,
   normalizeTransactionTime,
   parseUserTagsInput,
+  parseUtcTimestampMs,
   resolveTransactionWalletId,
   rupiah,
   rupiahPlain,
@@ -174,6 +175,60 @@ describe('calculateWalletBalances', () => {
 
     const [bca] = calculateWalletBalances(wallets, transactions, [], adjustments, new Date('2026-11-26T15:00:00.000Z'));
     assert.equal(bca.current_balance, 465000);
+  });
+
+  it('normalizes offsetless Postgres UTC timestamps consistently with timestamptz reconciliation anchors', () => {
+    const expectedMs = Date.parse('2026-12-30T10:44:37.370Z');
+    assert.equal(parseUtcTimestampMs('2026-12-30T10:44:37.370626'), expectedMs);
+    assert.equal(parseUtcTimestampMs('2026-12-30 10:44:37.370626'), expectedMs);
+    assert.equal(parseUtcTimestampMs('2026-12-30T10:44:37.370626+00:00'), expectedMs);
+    assert.equal(parseUtcTimestampMs('2026-12-30T10:44:37.370626+00'), expectedMs);
+    assert.equal(parseUtcTimestampMs('2026-12-30T17:44:37.370626+07:00'), expectedMs);
+    assert.equal(parseUtcTimestampMs('2026-12-30'), Date.parse('2026-12-30T00:00:00.000Z'));
+
+    const wallets = [{ id: 'w-tunai', name: 'Tunai', saldo_awal: 0 }];
+    const adjustments = [
+      {
+        wallet_id: 'w-tunai',
+        adjustment_date: '2026-12-30',
+        actual_balance: 4000,
+        created_at: '2026-12-30T04:49:41.633221+00:00',
+      },
+    ];
+    const transactions = [
+      {
+        wallet_id: 'w-tunai',
+        amount: 25000,
+        transaction_date: '2026-12-30',
+        created_at: '2026-12-30T03:15:00.123456',
+        categories: { type: 'expense' },
+      },
+      {
+        wallet_id: 'w-tunai',
+        amount: 10000,
+        transaction_date: '2026-12-30',
+        created_at: '2026-12-30T10:44:37.370626',
+        categories: { type: 'expense' },
+      },
+    ];
+    const transfers = [
+      {
+        from_wallet_id: 'w-bca',
+        to_wallet_id: 'w-tunai',
+        amount: 300000,
+        transfer_date: '2026-12-30',
+        created_at: '2026-12-30T10:45:52.251945+00:00',
+      },
+    ];
+
+    const [tunai] = calculateWalletBalances(
+      wallets,
+      transactions,
+      transfers,
+      adjustments,
+      new Date('2026-12-30T12:00:00.000Z'),
+    );
+    assert.equal(tunai.current_balance, 294000);
   });
 });
 

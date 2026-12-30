@@ -107,6 +107,28 @@ export const mergeEditedTransactionTags = (
   return next;
 };
 
+// Postgres stores `transactions.created_at` as `timestamp without time zone` in UTC,
+// while `wallet_adjustments.created_at` and `transfers.created_at` include `+00:00`.
+export function parseUtcTimestampMs(value) {
+  if (value == null || value === '') return Number.NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN;
+
+  let normalized = String(value).trim();
+  if (!normalized) return Number.NaN;
+
+  normalized = normalized.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})/, '$1T$2');
+  // Normalize short Postgres timezone offsets (+00 / +0000) for Safari Date.parse compatibility.
+  normalized = normalized.replace(/(T\d{2}:\d{2}:\d{2}(?:\.\d+)?)([+-]\d{2})(\d{2})$/, '$1$2:$3');
+  normalized = normalized.replace(/(T\d{2}:\d{2}:\d{2}(?:\.\d+)?)([+-]\d{2})$/, '$1$2:00');
+
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(normalized)) {
+    normalized = `${normalized}Z`;
+  }
+
+  return Date.parse(normalized);
+}
+
 export const compareTransactionsChronologically = (a, b) => {
   const dateA = String(a?.transaction_date || '');
   const dateB = String(b?.transaction_date || '');
@@ -116,6 +138,12 @@ export const compareTransactionsChronologically = (a, b) => {
   const timeB = extractTransactionTime(b?.tags);
   if (timeA && timeB && timeA !== timeB) {
     return timeB.localeCompare(timeA);
+  }
+
+  const tsA = parseUtcTimestampMs(a?.created_at);
+  const tsB = parseUtcTimestampMs(b?.created_at);
+  if (Number.isFinite(tsA) && Number.isFinite(tsB) && tsA !== tsB) {
+    return tsB - tsA;
   }
 
   const createdA = String(a?.created_at || '');
@@ -188,14 +216,26 @@ export async function loadAccessibleCategories(supabase, userId, type) {
 const adjustmentSortValue = (item) =>
   `${item.adjustment_date || ''}|${item.created_at || ''}`;
 
+const compareAdjustmentsChronologically = (a, b) => {
+  const dateA = String(a?.adjustment_date || '');
+  const dateB = String(b?.adjustment_date || '');
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+  const tsA = parseUtcTimestampMs(a?.created_at);
+  const tsB = parseUtcTimestampMs(b?.created_at);
+  if (Number.isFinite(tsA) && Number.isFinite(tsB) && tsA !== tsB) {
+    return tsA - tsB;
+  }
+  return adjustmentSortValue(a).localeCompare(adjustmentSortValue(b));
+};
+
 const isAfterReconciliation = (itemDate, itemCreatedAt, anchorDate, anchorCreatedAt) => {
   if (!anchorDate) return true;
   if (!itemDate) return false;
   if (itemDate > anchorDate) return true;
   if (itemDate < anchorDate) return false;
   if (itemCreatedAt && anchorCreatedAt) {
-    const itemTs = Date.parse(itemCreatedAt);
-    const anchorTs = Date.parse(anchorCreatedAt);
+    const itemTs = parseUtcTimestampMs(itemCreatedAt);
+    const anchorTs = parseUtcTimestampMs(anchorCreatedAt);
     if (Number.isFinite(itemTs) && Number.isFinite(anchorTs)) {
       return itemTs > anchorTs;
     }
@@ -219,7 +259,7 @@ export function calculateWalletBalances(
     const outgoing = transfers.filter((item) => String(item.from_wallet_id) === String(wallet.id));
     const walletAdjustments = adjustments
       .filter((item) => String(item.wallet_id) === String(wallet.id) && (!item.adjustment_date || item.adjustment_date <= today))
-      .sort((a, b) => adjustmentSortValue(a).localeCompare(adjustmentSortValue(b)));
+      .sort(compareAdjustmentsChronologically);
 
     const totalIncome = walletTx
       .filter((tx) => tx.categories?.type === 'income')
