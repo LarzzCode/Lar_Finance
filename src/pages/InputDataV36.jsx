@@ -46,7 +46,8 @@ import { recordMerchantMemory } from '../lib/merchantMemoryV42';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import { dispatchUiEvent, evaluateAmountExpression, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import { runPostSaveAutoShield } from '../lib/autoShieldRunnerV45';
-import AppleAmountKeypadV45 from '../components/AppleAmountKeypadV45';
+import { computeAmountDisplayScale } from '../lib/iosCraftAndShieldV45';
+import AmountCalculatorBarV40 from '../components/AmountCalculatorBarV40';
 import CategoryIcon from '../components/CategoryIcon';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
@@ -67,6 +68,7 @@ export default function InputDataV36() {
   const queryScan = searchParams.get('scan') === '1';
   const lastTypeNavKeyRef = useRef(location.key);
   const lastScanNavKeyRef = useRef('');
+  const amountInputRef = useRef(null);
 
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
@@ -314,6 +316,7 @@ export default function InputDataV36() {
     : amount
       ? new Intl.NumberFormat('id-ID').format(amount.replace(/\D/g, ''))
       : '';
+  const amountDisplayFontSize = computeAmountDisplayScale(formattedAmount || '0');
 
   const splitSum = splits.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const splitDifference = numericAmount - splitSum;
@@ -913,13 +916,80 @@ export default function InputDataV36() {
                 })}
               </div>
 
-              <AppleAmountKeypadV45
-                rawInput={amount}
-                formattedAmount={formattedAmount}
-                onRawInputChange={setAmount}
-                onCommitNumeric={(val) => setAmount(String(val))}
-                accentType={type}
-              />
+              <div className="pt-7 pb-3 text-center space-y-4 w-full min-w-0">
+                <div>
+                  <label
+                    htmlFor="transaction-amount"
+                    className={`text-[10px] font-semibold uppercase tracking-[0.16em] block mb-2.5 ${
+                      type === 'expense'
+                        ? 'text-rose-600 dark:text-rose-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {type === 'expense'
+                      ? 'Nominal Pengeluaran · uang keluar'
+                      : 'Nominal Pemasukan · uang masuk'}
+                  </label>
+                  <div
+                    onClick={() => amountInputRef.current?.focus?.()}
+                    className="flex w-full max-w-full min-w-0 items-center justify-center gap-2 px-2 overflow-hidden cursor-text"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full text-lg font-bold inline-flex items-center justify-center shrink-0 ${
+                        type === 'expense'
+                          ? 'bg-rose-500/14 text-rose-600 dark:text-rose-300'
+                          : 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {type === 'expense' ? '−' : '+'}
+                    </span>
+                    <span
+                      className={`text-base sm:text-lg font-semibold shrink-0 ${
+                        type === 'expense'
+                          ? 'text-rose-500/80 dark:text-rose-300/80'
+                          : 'text-emerald-600/80 dark:text-emerald-300/80'
+                      }`}
+                    >
+                      Rp
+                    </span>
+                    <div className="relative inline-flex items-center justify-center min-w-[2.2rem] max-w-[calc(100%-5.5rem)] overflow-hidden">
+                      <span
+                        aria-hidden="true"
+                        style={{ fontSize: amountDisplayFontSize }}
+                        className="invisible whitespace-pre px-1.5 font-semibold tracking-[-0.05em] leading-[1.15] tabular-nums pointer-events-none select-none truncate max-w-full"
+                      >
+                        {formattedAmount || '0'}
+                      </span>
+                      <input
+                        ref={amountInputRef}
+                        id="transaction-amount"
+                        name="amount"
+                        size={1}
+                        autoFocus
+                        inputMode="text"
+                        autoComplete="off"
+                        value={formattedAmount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        placeholder="0"
+                        style={{ fontSize: amountDisplayFontSize }}
+                        className={`lf-amount-input absolute inset-0 w-full h-full min-w-0 text-center font-semibold tracking-[-0.05em] leading-[1.15] tabular-nums bg-transparent outline-none transition-[font-size] duration-150 ${
+                          type === 'expense'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <AmountCalculatorBarV40
+                  rawInput={amount}
+                  onRawInputChange={setAmount}
+                  onCommitNumeric={(val) => setAmount(String(val))}
+                  accentType={type}
+                />
+              </div>
             </section>
 
             <section className="liquid-nav rounded-[2.3rem] p-6 md:p-8 space-y-7">

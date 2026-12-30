@@ -116,10 +116,11 @@ export function notifySpatialSheetDrag(dragProgress = 0) {
 /* -------------------------------------------------------------------------- */
 
 export const RADIAL_FAB_ACTIONS = [
-  { id: 'income', label: 'Pemasukan', shortLabel: 'Masuk', path: '/input?type=income', angleDeg: -152, tone: 'emerald' },
-  { id: 'scan', label: 'Scan Struk', shortLabel: 'Scan', path: '/input?scan=1', angleDeg: -112, tone: 'sky' },
-  { id: 'transfer', label: 'Transfer', shortLabel: 'Transfer', path: '/transfer', angleDeg: -68, tone: 'amber' },
-  { id: 'inbox', label: 'Kotak Masuk', shortLabel: 'Inbox', path: '/inbox', angleDeg: -28, tone: 'slate' },
+  { id: 'expense', label: 'Pengeluaran', shortLabel: 'Keluar', path: '/input?type=expense', angleDeg: -160, tone: 'rose' },
+  { id: 'income', label: 'Pemasukan', shortLabel: 'Masuk', path: '/input?type=income', angleDeg: -125, tone: 'emerald' },
+  { id: 'scan', label: 'Scan Struk', shortLabel: 'Scan', path: '/input?scan=1', angleDeg: -90, tone: 'sky' },
+  { id: 'transfer', label: 'Transfer', shortLabel: 'Transfer', path: '/transfer', angleDeg: -55, tone: 'amber' },
+  { id: 'inbox', label: 'Kotak Masuk', shortLabel: 'Inbox', path: '/inbox', angleDeg: -20, tone: 'slate' },
 ];
 
 export function computeRadialFanPositions(actions = RADIAL_FAB_ACTIONS, radius = 92, direction = 'up') {

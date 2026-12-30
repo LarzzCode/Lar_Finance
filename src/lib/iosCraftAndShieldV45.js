@@ -1,56 +1,19 @@
 // Pure helpers for Lar Finance V4.5:
-// #1 Apple Pay Frosted Glass Keypad + Swipe-to-Backspace
+// #1 Auto-scaling Amount Display Typography
 // #4 Dynamic Island 2.0 Live Activity Summary
 // #5 Zero-Touch Auto-Shield (Double-Entry Guard & Refund/Cashback Matcher)
 
 import { differenceInCalendarDays, format, getDate, parseISO } from 'date-fns';
 import { parseUtcTimestampMs } from './financeDataV35.js';
-import { evaluateAmountExpression } from './uiEnhancementsV40.js';
 import { calculateGlobalSafeToSpend } from './goalsAndBurnRateV43.js';
 import { isBillPaidInMonth } from './forecastingV33.js';
 
-const MAX_KEYPAD_LENGTH = 20;
-const OPERATOR_RE = /[+\-*×/÷−]$/;
 const GENERIC_DESC_SET = new Set(['', 'pengeluaran', 'pemasukan', 'transaksi', 'split transaction']);
 const REFUND_KEYWORD_RE = /\b(refund|cashback|retur|kembali|batal|reversal|void|reimburse|ptpt|patungan)\b/i;
 
 /* -------------------------------------------------------------------------- */
-/* Feature #1: Apple Glass Keypad + Swipe-to-Backspace                        */
+/* Amount Display Auto-Scaling Typography                                     */
 /* -------------------------------------------------------------------------- */
-
-export function applyKeypadInput(currentRaw = '', key = '') {
-  const raw = String(currentRaw ?? '').replace(/−/g, '-');
-  const token = String(key ?? '');
-
-  if (token === 'CLEAR') return '';
-  if (token === 'BACKSPACE') return raw.slice(0, -1);
-  if (token === 'EVAL') {
-    const res = evaluateAmountExpression(raw);
-    return res.valid ? String(Math.round(res.value)) : raw;
-  }
-
-  if (token === '000') {
-    if (!raw || raw === '0' || OPERATOR_RE.test(raw)) return raw || '';
-    if (raw.length + 3 > MAX_KEYPAD_LENGTH) return raw;
-    return `${raw}000`;
-  }
-
-  if (/^[0-9]$/.test(token)) {
-    if (raw === '0') return token;
-    if (raw.length >= MAX_KEYPAD_LENGTH) return raw;
-    return `${raw}${token}`;
-  }
-
-  if (/^[+\-×÷*/−]$/.test(token)) {
-    const normalizedOp = token === '−' ? '-' : token === '*' ? '×' : token === '/' ? '÷' : token;
-    if (!raw) return '';
-    if (OPERATOR_RE.test(raw)) return `${raw.slice(0, -1)}${normalizedOp}`;
-    if (raw.length >= MAX_KEYPAD_LENGTH) return raw;
-    return `${raw}${normalizedOp}`;
-  }
-
-  return raw;
-}
 
 export function computeAmountDisplayScale(formattedText = '') {
   const len = String(formattedText ?? '').length;
@@ -58,15 +21,6 @@ export function computeAmountDisplayScale(formattedText = '') {
   if (len <= 11) return 'clamp(1.95rem, 9vw, 3.2rem)';
   if (len <= 14) return 'clamp(1.6rem, 7.2vw, 2.55rem)';
   return 'clamp(1.32rem, 5.8vw, 2.05rem)';
-}
-
-export function shouldTriggerSwipeBackspace({ dx = 0, dy = 0, thresholdPx = 38 } = {}) {
-  const safeDx = Number.isFinite(Number(dx)) ? Math.abs(Number(dx)) : 0;
-  const safeDy = Number.isFinite(Number(dy)) ? Math.abs(Number(dy)) : 0;
-  const minThreshold = Number.isFinite(Number(thresholdPx)) && Number(thresholdPx) > 0
-    ? Number(thresholdPx)
-    : 38;
-  return safeDx >= minThreshold && safeDx > safeDy * 1.4;
 }
 
 /* -------------------------------------------------------------------------- */

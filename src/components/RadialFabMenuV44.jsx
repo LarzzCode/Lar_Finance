@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownLeft,
   ArrowRightLeft,
+  ArrowUpRight,
   Camera,
   CirclePlus,
   Inbox,
@@ -18,13 +19,14 @@ import {
 import { triggerLightHaptic } from '../lib/iosMotionV42';
 
 const HOLD_OPEN_MS = 220;
-const FAN_RADIUS = 104;
+const FAN_RADIUS = 112;
 const NODE_SIZE = 52;
 const HUB_SIZE = 48;
 const DRAG_CANCEL_PX = 14;
 const CLICK_SUPPRESS_MS = 380;
 
 const ICON_BY_ACTION = {
+  expense: ArrowUpRight,
   income: ArrowDownLeft,
   scan: Camera,
   transfer: ArrowRightLeft,
@@ -32,6 +34,7 @@ const ICON_BY_ACTION = {
 };
 
 const TONE_RING = {
+  rose: 'text-rose-600 dark:text-rose-300',
   emerald: 'text-emerald-700 dark:text-emerald-300',
   sky: 'text-sky-700 dark:text-sky-300',
   amber: 'text-amber-700 dark:text-amber-300',

@@ -131,13 +131,11 @@ import {
   triggerCashflowPulse,
 } from '../src/lib/iosSpatialV44.js';
 import {
-  applyKeypadInput,
   buildLiveActivitySummary,
   buildRefundLinkedTags,
   computeAmountDisplayScale,
   findDuplicateTransactionCandidate,
   findRefundMatchCandidate,
-  shouldTriggerSwipeBackspace,
 } from '../src/lib/iosCraftAndShieldV45.js';
 
 describe('fetchAllUserRows', () => {
@@ -1845,8 +1843,10 @@ describe('iOS Spatial Physics & Craft V4.4 (iosSpatialV44)', () => {
       assert.ok(typeof action.shortLabel === 'string' && action.shortLabel.trim().length > 0, `expected shortLabel for ${action.id}`);
     });
 
-    const positions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 92);
-    assert.equal(positions.length, 4);
+    const positions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 112);
+    assert.equal(positions.length, 5);
+    assert.equal(RADIAL_FAB_ACTIONS.find((a) => a.id === 'expense')?.path, '/input?type=expense');
+    assert.equal(RADIAL_FAB_ACTIONS.find((a) => a.id === 'income')?.path, '/input?type=income');
     positions.forEach((pos) => {
       assert.ok(pos.y < 0, `expected upper semicircle y < 0 for ${pos.id}`);
     });
@@ -1871,8 +1871,8 @@ describe('iOS Spatial Physics & Craft V4.4 (iosSpatialV44)', () => {
     assert.equal(sweptHit?.id, 'scan');
 
     // Desktop top-bar variant fans downward with accurate hover and sector snapping
-    const downPositions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 104, 'down');
-    assert.equal(downPositions.length, 4);
+    const downPositions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 112, 'down');
+    assert.equal(downPositions.length, 5);
     downPositions.forEach((pos) => {
       assert.ok(pos.y > 0, `expected lower semicircle y > 0 for ${pos.id}`);
     });
@@ -1956,24 +1956,10 @@ describe('iOS Tactile Craft & Auto-Shield V4.5 (iosCraftAndShieldV45)', () => {
     assert.ok(merged.includes('makan'));
   });
 
-  it('handles Apple Glass Keypad input, auto-scaling typography, and swipe-to-backspace threshold', () => {
-    assert.equal(applyKeypadInput('', '000'), '');
-    assert.equal(applyKeypadInput('0', '5'), '5');
-    assert.equal(applyKeypadInput('15', '000'), '15000');
-    assert.equal(applyKeypadInput('15000', '+'), '15000+');
-    assert.equal(applyKeypadInput('15000+', '×'), '15000×');
-    assert.equal(applyKeypadInput('15000+5000', 'EVAL'), '20000');
-    assert.equal(applyKeypadInput('20000', 'BACKSPACE'), '2000');
-    assert.equal(applyKeypadInput('2000', 'CLEAR'), '');
-
+  it('handles auto-scaling amount display typography', () => {
     const shortScale = computeAmountDisplayScale('25.000');
     const longScale = computeAmountDisplayScale('1.250.000.000.000');
     assert.notEqual(shortScale, longScale);
-
-    assert.equal(shouldTriggerSwipeBackspace({ dx: -48, dy: 8 }), true);
-    assert.equal(shouldTriggerSwipeBackspace({ dx: 45, dy: 5 }), true);
-    assert.equal(shouldTriggerSwipeBackspace({ dx: -20, dy: 2 }), false);
-    assert.equal(shouldTriggerSwipeBackspace({ dx: -42, dy: 40 }), false);
   });
 
   it('computes Live Activity summary priority across inbox, over-budget, tight-pacing, bill, and calm states', () => {
