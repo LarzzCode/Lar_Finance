@@ -15,6 +15,7 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { extractTransactionTime, rupiah } from '../lib/financeDataV35';
 import { loadWalletStyles, resolveWalletVisual } from '../lib/uiEnhancementsV40';
 import { computeWalletStackLayout, triggerLightHaptic } from '../lib/iosMotionV42';
+import { SPATIAL_EVENTS } from '../lib/iosSpatialV44';
 import AnimatedNumberV40 from './AnimatedNumberV40';
 import CategoryIcon from './CategoryIcon';
 import SwipeableTxRowV40 from './SwipeableTxRowV40';
@@ -32,7 +33,9 @@ export default function AppleWalletStackV42({
   usePrivacy();
   const [activeIndex, setActiveIndex] = useState(0);
   const [walletStyles, setWalletStyles] = useState(() => loadWalletStyles(userId));
+  const [walletPulse, setWalletPulse] = useState(null);
   const dragStartXRef = useRef(null);
+  const pulseTimerRef = useRef(0);
 
   useEffect(() => {
     setWalletStyles(loadWalletStyles(userId));
@@ -50,6 +53,35 @@ export default function AppleWalletStackV42({
   );
 
   const activeWallet = wallets[activeIndex] || wallets[0] || null;
+
+  useEffect(() => {
+    const onPulse = (event) => {
+      const detail = event?.detail;
+      if (!detail) return;
+      const pulseWalletId = detail.walletId != null ? String(detail.walletId) : null;
+      const currentWalletId = activeWallet?.id != null ? String(activeWallet.id) : null;
+      if (pulseWalletId && currentWalletId && pulseWalletId !== currentWalletId) return;
+
+      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+      setWalletPulse({
+        id: Date.now(),
+        type: detail.type === 'income' ? 'income' : 'expense',
+      });
+      pulseTimerRef.current = window.setTimeout(() => {
+        pulseTimerRef.current = 0;
+        setWalletPulse(null);
+      }, 760);
+    };
+
+    window.addEventListener(SPATIAL_EVENTS.CASHFLOW_PULSE, onPulse);
+    return () => {
+      window.removeEventListener(SPATIAL_EVENTS.CASHFLOW_PULSE, onPulse);
+      if (pulseTimerRef.current) {
+        window.clearTimeout(pulseTimerRef.current);
+        pulseTimerRef.current = 0;
+      }
+    };
+  }, [activeWallet?.id]);
 
   const activeMutations = useMemo(() => {
     if (!activeWallet) return [];
@@ -190,8 +222,25 @@ export default function AppleWalletStackV42({
                   }}
                   aria-pressed={slot.isActive}
                   aria-label={`Kartu ${wallet.name}, saldo ${rupiah(wallet.current_balance)}`}
-                  className="absolute inset-x-0 top-0 w-full text-left rounded-[1.75rem] p-5 text-white border border-white/20 shadow-[0_18px_40px_rgba(2,6,23,0.28)] overflow-hidden flex flex-col justify-between"
+                  className={`absolute inset-x-0 top-0 w-full text-left rounded-[1.75rem] p-5 text-white border border-white/20 shadow-[0_18px_40px_rgba(2,6,23,0.28)] overflow-hidden flex flex-col justify-between ${
+                    slot.isActive && walletPulse
+                      ? walletPulse.type === 'income'
+                        ? 'lf-recoil-income'
+                        : 'lf-recoil-expense'
+                      : ''
+                  }`}
                 >
+                  {slot.isActive && walletPulse && (
+                    <span
+                      key={walletPulse.id}
+                      aria-hidden="true"
+                      className={`lf-liquid-ripple-ring ${
+                        walletPulse.type === 'income'
+                          ? 'bg-emerald-300/24 border border-emerald-200/45'
+                          : 'bg-white/18 border border-white/35'
+                      }`}
+                    />
+                  )}
                   {/* Specular top edge sheen */}
                   <span
                     aria-hidden="true"

@@ -57,6 +57,7 @@ import { getTabCache, setTabCache } from '../lib/tabViewCacheV43';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import CashflowSankeyV41 from '../components/CashflowSankeyV41';
 import CategoryIcon from '../components/CategoryIcon';
+import CoverFlowMonthCarouselV44 from '../components/CoverFlowMonthCarouselV44';
 import { ReportListSkeletonV40 } from '../components/GlassSkeletonV40';
 import InteractiveDonutChartV41 from '../components/InteractiveDonutChartV41';
 import NativeModalDialog from '../components/NativeModalDialog';
@@ -835,6 +836,38 @@ export default function RekapanV37() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        <CoverFlowMonthCarouselV44
+          transactions={transactions}
+          activeMonthKey={(() => {
+            if (!dateFrom && !dateTo && activePreset === 'all') return 'all';
+            if (
+              /^\d{4}-\d{2}-01$/.test(dateFrom)
+              && dateTo.startsWith(dateFrom.slice(0, 7))
+            ) {
+              const [yStr, mStr] = dateFrom.split('-');
+              const lastDay = String(new Date(Number(yStr), Number(mStr), 0).getDate()).padStart(2, '0');
+              if (dateTo === `${yStr}-${mStr}-${lastDay}`) {
+                return dateFrom.slice(0, 7);
+              }
+            }
+            return '';
+          })()}
+          onSelectMonth={(card) => {
+            if (!card) return;
+            if (card.isAll) {
+              setActivePreset('all');
+              setDateFrom('');
+              setDateTo('');
+            } else {
+              setActivePreset('custom');
+              setDateFrom(card.startDate);
+              setDateTo(card.endDate);
+            }
+            setPage(1);
+          }}
+          loading={loading}
+        />
 
         <section ref={summaryRef} className="grid sm:grid-cols-3 gap-3 md:gap-4 mb-5">
           {typeFilter === 'expense' ? (

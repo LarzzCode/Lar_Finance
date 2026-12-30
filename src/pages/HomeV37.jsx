@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addMonths, endOfWeek, format, isSameMonth, startOfWeek, subMonths, subWeeks } from 'date-fns';
 import { id } from 'date-fns/locale';
@@ -58,6 +58,12 @@ import {
 } from '../lib/uiEnhancementsV40';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { triggerLightHaptic } from '../lib/iosMotionV42';
+import {
+  consumePendingCashflowPulse,
+  SPATIAL_EVENTS,
+  triggerCashflowPulse,
+} from '../lib/iosSpatialV44';
 import { getTabCache, setTabCache } from '../lib/tabViewCacheV43';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import AppleWalletStackV42 from '../components/AppleWalletStackV42';
@@ -294,13 +300,19 @@ export default function HomeV37() {
     }
 
     triggerAutoSheetsSync(supabase, user);
+    const dupType = tx.categories?.type === 'income' ? 'income' : 'expense';
+    triggerCashflowPulse({
+      type: dupType,
+      amount: clonedRow.amount,
+      walletId: clonedRow.wallet_id || null,
+    });
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     showDynamicIsland({
-      tone: tx.categories?.type === 'income' ? 'income' : 'expense',
+      tone: dupType,
       title: clonedRow.description,
       subtitle: 'Diduplikat ke hari ini',
       amount: clonedRow.amount,
-      type: tx.categories?.type === 'income' ? 'income' : 'expense',
+      type: dupType,
     });
     load({ silent: true });
   };
@@ -414,6 +426,71 @@ export default function HomeV37() {
   const isMonthly = summaryMode === 'monthly';
   const currentSummary = isMonthly ? monthly : lifetime;
   const currentNet = currentSummary.income - currentSummary.expense;
+
+  const [heroPulse, setHeroPulse] = useState(null);
+  const heroPulseTimerRef = useRef(0);
+  const prevLifetimeRef = useRef({ ready: false, income: 0, expense: 0 });
+
+  const fireHeroPulse = useCallback((pulseType) => {
+    if (heroPulseTimerRef.current) window.clearTimeout(heroPulseTimerRef.current);
+    setHeroPulse({
+      id: Date.now() + Math.random(),
+      type: pulseType === 'income' ? 'income' : 'expense',
+    });
+    triggerLightHaptic(12);
+    heroPulseTimerRef.current = window.setTimeout(() => {
+      heroPulseTimerRef.current = 0;
+      setHeroPulse(null);
+    }, 760);
+  }, []);
+
+  useEffect(() => {
+    const pending = consumePendingCashflowPulse(8000);
+    if (pending) {
+      fireHeroPulse(pending.type);
+    }
+
+    const onPulse = (event) => {
+      if (event?.detail?.type) {
+        fireHeroPulse(event.detail.type);
+      }
+    };
+
+    window.addEventListener(SPATIAL_EVENTS.CASHFLOW_PULSE, onPulse);
+    return () => {
+      window.removeEventListener(SPATIAL_EVENTS.CASHFLOW_PULSE, onPulse);
+      if (heroPulseTimerRef.current) {
+        window.clearTimeout(heroPulseTimerRef.current);
+        heroPulseTimerRef.current = 0;
+      }
+    };
+  }, [fireHeroPulse]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!prevLifetimeRef.current.ready) {
+      prevLifetimeRef.current = {
+        ready: true,
+        income: lifetime.income,
+        expense: lifetime.expense,
+      };
+      return;
+    }
+
+    const incomeDiff = lifetime.income - prevLifetimeRef.current.income;
+    const expenseDiff = lifetime.expense - prevLifetimeRef.current.expense;
+    prevLifetimeRef.current = {
+      ready: true,
+      income: lifetime.income,
+      expense: lifetime.expense,
+    };
+
+    if (incomeDiff > 0) {
+      fireHeroPulse('income');
+    } else if (expenseDiff > 0) {
+      fireHeroPulse('expense');
+    }
+  }, [loading, lifetime.income, lifetime.expense, fireHeroPulse]);
   const monthName = format(selectedMonthDate, 'MMMM yyyy', { locale: id });
   const scopeTransactions = isMonthly ? selectedMonthTx : allTx;
 
@@ -881,7 +958,33 @@ export default function HomeV37() {
           </button>
         </div>
 
-        <section className="relative overflow-hidden rounded-[2.5rem] border border-white/70 dark:border-white/10 bg-white/52 dark:bg-slate-900/48 backdrop-blur-[30px] p-6 md:p-9 mb-5">
+        <section
+          className={`relative overflow-hidden rounded-[2.5rem] border border-white/70 dark:border-white/10 bg-white/52 dark:bg-slate-900/48 backdrop-blur-[30px] p-6 md:p-9 mb-5 ${
+            heroPulse
+              ? heroPulse.type === 'income'
+                ? 'lf-recoil-income'
+                : 'lf-recoil-expense'
+              : ''
+          }`}
+        >
+          {heroPulse && (
+            <div key={heroPulse.id} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[2.5rem]">
+              <span
+                className={`lf-liquid-ripple-ring ${
+                  heroPulse.type === 'income'
+                    ? 'bg-emerald-400/18 border border-emerald-400/35'
+                    : 'bg-rose-400/14 border border-rose-400/28 dark:bg-white/10 dark:border-white/25'
+                }`}
+              />
+              <span
+                className={`lf-liquid-ripple-ring lf-liquid-ripple-ring--delay ${
+                  heroPulse.type === 'income'
+                    ? 'bg-emerald-300/12 border border-emerald-300/25'
+                    : 'bg-slate-400/12 border border-slate-400/22 dark:bg-white/8 dark:border-white/18'
+                }`}
+              />
+            </div>
+          )}
           <div className="relative grid lg:grid-cols-[1.2fr_.8fr] gap-7 lg:items-end">
             <div>
               <div className="flex items-start justify-between gap-4">

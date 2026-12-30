@@ -19,6 +19,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
+import RadialFabMenuV44 from './RadialFabMenuV44';
 import toast from 'react-hot-toast';
 
 const desktopLinks = [
@@ -229,31 +230,14 @@ export default function NavbarV3() {
 
               if (isFab) {
                 return (
-                  <Link
+                  <RadialFabMenuV44
                     key={path}
-                    to={path}
-                    state={navState}
-                    aria-label="Catat transaksi"
-                    className={`flex flex-col items-center justify-center relative transition-transform duration-200 ${
-                      navCompact ? 'top-0' : '-top-1'
-                    }`}
-                  >
-                    <motion.span
-                      whileTap={{ scale: 0.92 }}
-                      className={`liquid-primary rounded-[1.1rem] text-white flex items-center justify-center ring-[2.5px] shadow-md transition-all duration-200 ${
-                        navCompact ? 'w-10 h-10' : 'w-11 h-11'
-                      } ${
-                        active
-                          ? 'ring-slate-900/40 dark:ring-white/60 scale-[1.04]'
-                          : 'ring-white/70 dark:ring-slate-900/80'
-                      }`}
-                    >
-                      <Icon size={navCompact ? 19 : 21} strokeWidth={2.2} aria-hidden="true" />
-                    </motion.span>
-                    <span className="lf-mobile-nav-label text-[10px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
-                      {label}
-                    </span>
-                  </Link>
+                    path={path}
+                    label={label}
+                    active={active}
+                    navCompact={navCompact}
+                    navState={navState}
+                  />
                 );
               }
               return (

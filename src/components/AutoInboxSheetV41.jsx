@@ -18,6 +18,7 @@ import { rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { showDynamicIsland } from '../lib/iosMotionV42';
+import { triggerCashflowPulse } from '../lib/iosSpatialV44';
 import { partitionInboxWithPairs } from '../lib/transferPairDetectorV43';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
@@ -179,6 +180,11 @@ export default function AutoInboxSheetV41({
     }
 
     const label = description.trim() || 'Transaksi';
+    triggerCashflowPulse({
+      type: formType,
+      amount: numericAmount,
+      walletId: walletId || null,
+    });
     showDynamicIsland({
       tone: formType === 'income' ? 'income' : 'expense',
       title: label,

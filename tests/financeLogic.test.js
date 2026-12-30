@@ -114,6 +114,17 @@ import {
   setTabCache,
   setTabHeight,
 } from '../src/lib/tabViewCacheV43.js';
+import {
+  buildCoverFlowMonths,
+  computeCoverFlowCardTransform,
+  computeRadialFanPositions,
+  computeSheetDragDismiss,
+  computeSpatialBackdropStyle,
+  consumePendingCashflowPulse,
+  findHoveredRadialAction,
+  RADIAL_FAB_ACTIONS,
+  triggerCashflowPulse,
+} from '../src/lib/iosSpatialV44.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -1713,6 +1724,117 @@ describe('In-Memory Tab View & Height Cache (tabViewCacheV43)', () => {
     clearAllTabCaches();
     assert.equal(getTabCache('home', 'user-a'), null);
     assert.equal(getTabHeight('/rekap'), 0);
+  });
+});
+
+describe('iOS Spatial Physics & Craft V4.4 (iosSpatialV44)', () => {
+  it('computes Spatial Sheet-Stack backdrop styles and rubber-band dismiss thresholds', () => {
+    assert.deepEqual(computeSpatialBackdropStyle({ openCount: 0, dragProgress: 0 }), {
+      active: false,
+      scale: 1,
+      translateY: 0,
+      radiusPx: 0,
+      brightness: 1,
+    });
+
+    const oneOpen = computeSpatialBackdropStyle({ openCount: 1, dragProgress: 0 });
+    assert.equal(oneOpen.active, true);
+    assert.equal(oneOpen.scale, 0.935);
+    assert.equal(oneOpen.radiusPx, 28);
+
+    const stacked = computeSpatialBackdropStyle({ openCount: 2, dragProgress: 0 });
+    assert.ok(stacked.scale < oneOpen.scale);
+
+    const midDrag = computeSpatialBackdropStyle({ openCount: 1, dragProgress: 0.5 });
+    assert.ok(midDrag.scale > oneOpen.scale && midDrag.scale < 1);
+    assert.equal(midDrag.radiusPx, 14);
+
+    const fullyDragged = computeSpatialBackdropStyle({ openCount: 1, dragProgress: 1 });
+    assert.equal(fullyDragged.scale, 1);
+    assert.equal(fullyDragged.radiusPx, 0);
+
+    assert.equal(computeSheetDragDismiss({ dy: 110, durationMs: 400 }), true);
+    assert.equal(computeSheetDragDismiss({ dy: 52, durationMs: 70 }), true);
+    assert.equal(computeSheetDragDismiss({ dy: 52, durationMs: 360 }), false);
+    assert.equal(computeSheetDragDismiss({ dy: -20, durationMs: 50 }), false);
+  });
+
+  it('computes upper-semicircle Radial Spring Fan positions and magnetic hover detection', () => {
+    const positions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 92);
+    assert.equal(positions.length, 4);
+    positions.forEach((pos) => {
+      assert.ok(pos.y < 0, `expected upper semicircle y < 0 for ${pos.id}`);
+    });
+
+    // Deadzone at center returns null
+    assert.equal(findHoveredRadialAction({ dx: 0, dy: 0, positions }), null);
+    assert.equal(findHoveredRadialAction({ dx: 12, dy: -10, positions }), null);
+
+    // Dragging directly onto each action selects it accurately
+    for (const target of positions) {
+      const hit = findHoveredRadialAction({ dx: target.x, dy: target.y, positions });
+      assert.equal(hit?.id, target.id);
+    }
+
+    // Sweeping far past the arc still snaps by angular sector
+    const scanTarget = positions.find((p) => p.id === 'scan');
+    const sweptHit = findHoveredRadialAction({
+      dx: scanTarget.x * 1.8,
+      dy: scanTarget.y * 1.8,
+      positions,
+    });
+    assert.equal(sweptHit?.id, 'scan');
+  });
+
+  it('aggregates 3D Cover Flow months chronologically with MoM delta and computes 3D perspective transforms', () => {
+    const now = new Date(2026, 11, 29, 12, 0, 0); // Dec 2026
+    const tx = [
+      { amount: 1000000, transaction_date: '2026-11-10', categories: { type: 'expense' } },
+      { amount: 5000000, transaction_date: '2026-11-01', categories: { type: 'income' } },
+      { amount: 750000, transaction_date: '2026-12-05', categories: { type: 'expense' } },
+      { amount: 2000000, transaction_date: '2026-12-02', categories: { type: 'income' } },
+    ];
+    const cards = buildCoverFlowMonths(tx, now);
+    assert.ok(cards.length >= 7); // at least 6 months + 'all'
+    assert.equal(cards[cards.length - 1].key, 'all');
+    assert.equal(cards[cards.length - 1].expense, 1750000);
+    assert.equal(cards[cards.length - 1].income, 7000000);
+
+    const decCard = cards.find((c) => c.key === '2026-12');
+    assert.ok(decCard);
+    assert.equal(decCard.expense, 750000);
+    assert.equal(decCard.income, 2000000);
+    assert.equal(decCard.net, 1250000);
+    assert.equal(decCard.expenseDeltaPct, -25);
+    assert.equal(decCard.startDate, '2026-12-01');
+    assert.equal(decCard.endDate, '2026-12-31');
+
+    const center = computeCoverFlowCardTransform(0);
+    assert.equal(center.visible, true);
+    assert.equal(center.rotateY, 0);
+    assert.equal(center.scale, 1);
+    assert.equal(center.opacity, 1);
+
+    const left = computeCoverFlowCardTransform(-1);
+    const right = computeCoverFlowCardTransform(1);
+    assert.equal(left.x, -right.x);
+    assert.equal(left.rotateY, -right.rotateY);
+    assert.ok(left.scale < 1);
+
+    const far = computeCoverFlowCardTransform(3.2);
+    assert.equal(far.visible, false);
+    assert.equal(far.opacity, 0);
+  });
+
+  it('buffers cashflow pulses for single consumption and respects expiry window', () => {
+    const emitted = triggerCashflowPulse({ type: 'income', amount: 150000, walletId: 'w-bca' });
+    assert.equal(emitted.type, 'income');
+    assert.equal(emitted.amount, 150000);
+    assert.equal(emitted.walletId, 'w-bca');
+
+    const first = consumePendingCashflowPulse(8000);
+    assert.equal(first?.amount, 150000);
+    assert.equal(consumePendingCashflowPulse(8000), null);
   });
 });
 

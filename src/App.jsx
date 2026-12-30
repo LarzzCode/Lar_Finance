@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'framer-motion';
 import { ArrowLeft, Home } from 'lucide-react';
@@ -8,6 +8,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { PrivacyProvider, usePrivacy } from './context/PrivacyContext';
 import { supabase } from './lib/supabase';
 import { loadSheetsConfig, triggerAutoSheetsSync } from './lib/googleSheetsSyncV38';
+import { computeSpatialBackdropStyle, SPATIAL_EVENTS } from './lib/iosSpatialV44';
 
 import NavbarV3 from './components/NavbarV3';
 import AppErrorBoundary from './components/AppErrorBoundary';
@@ -135,9 +136,78 @@ function AppLayout({ children }) {
   const authScreen = ['/login', '/register', '/forgot-password', '/reset-password'].includes(location.pathname);
   const isPlanningSubroute = PLANNING_SUBROUTES.includes(location.pathname);
   const [swipeDir, setSwipeDir] = useState(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const spatialStageRef = useRef(null);
+  const stageResetTimerRef = useRef(0);
 
   const handleSwipeNavigate = useCallback((dir) => {
     setSwipeDir(dir);
+  }, []);
+
+  useEffect(() => {
+    const clearStageStyles = () => {
+      const el = spatialStageRef.current;
+      if (!el) return;
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.borderRadius = '';
+      el.style.filter = '';
+      el.style.overflow = '';
+      el.style.willChange = '';
+    };
+
+    const onSheetState = (event) => {
+      const el = spatialStageRef.current;
+      const openCount = Number(event?.detail?.openCount || 0);
+      const dragProgress = Number(event?.detail?.dragProgress || 0);
+      setSheetOpen(openCount > 0 && dragProgress < 1);
+
+      if (!el) return;
+      if (stageResetTimerRef.current) {
+        window.clearTimeout(stageResetTimerRef.current);
+        stageResetTimerRef.current = 0;
+      }
+
+      const reduced = typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) {
+        clearStageStyles();
+        return;
+      }
+
+      const style = computeSpatialBackdropStyle({ openCount, dragProgress });
+      if (style.active) {
+        const isDragging = dragProgress > 0 && dragProgress < 1;
+        el.style.willChange = 'transform, border-radius, filter';
+        el.style.transition = isDragging
+          ? 'none'
+          : 'transform 320ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 320ms cubic-bezier(0.32, 0.72, 0, 1), filter 320ms ease';
+        el.style.transform = `translate3d(0, ${style.translateY}px, 0) scale(${style.scale})`;
+        el.style.borderRadius = `${style.radiusPx}px`;
+        el.style.filter = `brightness(${style.brightness})`;
+        el.style.overflow = 'hidden';
+      } else {
+        el.style.transition = 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms ease, filter 280ms ease';
+        el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        el.style.borderRadius = '0px';
+        el.style.filter = 'brightness(1)';
+        stageResetTimerRef.current = window.setTimeout(() => {
+          stageResetTimerRef.current = 0;
+          clearStageStyles();
+        }, 290);
+      }
+    };
+
+    window.addEventListener(SPATIAL_EVENTS.SHEET_STATE, onSheetState);
+    return () => {
+      window.removeEventListener(SPATIAL_EVENTS.SHEET_STATE, onSheetState);
+      if (stageResetTimerRef.current) {
+        window.clearTimeout(stageResetTimerRef.current);
+        stageResetTimerRef.current = 0;
+      }
+      clearStageStyles();
+    };
   }, []);
 
   useEffect(() => {
@@ -168,45 +238,47 @@ function AppLayout({ children }) {
     : { duration: 0.2, ease: [0.22, 1, 0.36, 1] };
 
   return (
-    <div className="liquid-app">
+    <div className={`liquid-app ${sheetOpen ? 'liquid-app--sheet-open' : ''}`}>
       <NetworkStatus />
       {user && !authScreen && <NavbarV3 />}
-      <MobileGesturesShellV40
-        enableTabSwipe={Boolean(user && !authScreen)}
-        enablePullRefresh={true}
-        onSwipeNavigate={handleSwipeNavigate}
-      >
-        {user && !authScreen && isPlanningSubroute && (
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-28">
-            <div className="flex items-center gap-2">
-              <Link
-                to="/planning"
-                className="liquid-nav-pill inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
-              >
-                <ArrowLeft size={14} aria-hidden="true" /> Kembali ke Planning
-              </Link>
-              <Link
-                to="/"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-              >
-                <Home size={13} aria-hidden="true" /> Dashboard
-              </Link>
+      <div ref={spatialStageRef} className="lf-spatial-stage">
+        <MobileGesturesShellV40
+          enableTabSwipe={Boolean(user && !authScreen)}
+          enablePullRefresh={true}
+          onSwipeNavigate={handleSwipeNavigate}
+        >
+          {user && !authScreen && isPlanningSubroute && (
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 md:pt-28">
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/planning"
+                  className="liquid-nav-pill inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
+                >
+                  <ArrowLeft size={14} aria-hidden="true" /> Kembali ke Planning
+                </Link>
+                <Link
+                  to="/"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                >
+                  <Home size={13} aria-hidden="true" /> Dashboard
+                </Link>
+              </div>
             </div>
+          )}
+          <div className={user && !authScreen && isPlanningSubroute ? 'lf-subroute-shell' : ''}>
+            <Suspense fallback={<RouteSkeletonV40 />}>
+              <motion.div
+                key={location.pathname}
+                initial={pageInitial}
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                transition={pageTransition}
+              >
+                {children}
+              </motion.div>
+            </Suspense>
           </div>
-        )}
-        <div className={user && !authScreen && isPlanningSubroute ? 'lf-subroute-shell' : ''}>
-          <Suspense fallback={<RouteSkeletonV40 />}>
-            <motion.div
-              key={location.pathname}
-              initial={pageInitial}
-              animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-              transition={pageTransition}
-            >
-              {children}
-            </motion.div>
-          </Suspense>
-        </div>
-      </MobileGesturesShellV40>
+        </MobileGesturesShellV40>
+      </div>
       {user && !authScreen && <DynamicIslandV42 />}
       {user && !authScreen && <CommandPaletteV40 />}
       {user && !authScreen && <PwaInstallPrompt />}

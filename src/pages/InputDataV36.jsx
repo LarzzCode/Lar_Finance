@@ -41,6 +41,7 @@ import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { HABIT_EVENTS, loadQuickPresets } from '../lib/habitsAndPresetsV39';
 import { showDynamicIsland } from '../lib/iosMotionV42';
+import { triggerCashflowPulse } from '../lib/iosSpatialV44';
 import { recordMerchantMemory } from '../lib/merchantMemoryV42';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import { dispatchUiEvent, evaluateAmountExpression, UI_EVENTS } from '../lib/uiEnhancementsV40';
@@ -62,6 +63,7 @@ export default function InputDataV36() {
   const pendingPresetRef = useRef(initialNavPreset);
   const queryWalletRef = useRef(searchParams.get('wallet') || '');
   const queryType = searchParams.get('type');
+  const queryScanRef = useRef(searchParams.get('scan') === '1');
 
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
@@ -93,6 +95,13 @@ export default function InputDataV36() {
   const [receiptZoomOpen, setReceiptZoomOpen] = useState(false);
   const [liveCameraOpen, setLiveCameraOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+
+  useEffect(() => {
+    if (queryScanRef.current) {
+      queryScanRef.current = false;
+      setLiveCameraOpen(true);
+    }
+  }, []);
 
   const categories = useMemo(
     () => allCategories.filter((cat) => cat.type === type),
@@ -559,6 +568,12 @@ export default function InputDataV36() {
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
+      const offlineAmount = rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0);
+      triggerCashflowPulse({
+        type,
+        amount: offlineAmount,
+        walletId: rowsToInsert[0]?.wallet_id || null,
+      });
       dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
       setLoading(false);
       toast.success('Offline · Disimpan ke antrean lokal & akan disinkronkan otomatis');
@@ -583,6 +598,12 @@ export default function InputDataV36() {
     if (result?.error) {
       if (isNetworkFailure(result.error)) {
         enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: rowsToInsert });
+        const fallbackAmount = rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0);
+        triggerCashflowPulse({
+          type,
+          amount: fallbackAmount,
+          walletId: rowsToInsert[0]?.wallet_id || null,
+        });
         dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
         toast.success('Koneksi terputus · Disimpan ke antrean lokal & disinkronkan saat online');
         if (keepOpen) {
@@ -595,10 +616,18 @@ export default function InputDataV36() {
       return toast.error(result.error.message || 'Gagal menyimpan transaksi');
     }
 
+    const savedRow = rowsToInsert[0];
+    const savedTotal = splitMode
+      ? rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0)
+      : Number(savedRow?.amount || 0);
+    triggerCashflowPulse({
+      type,
+      amount: savedTotal,
+      walletId: savedRow?.wallet_id || null,
+    });
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
 
-    const savedRow = rowsToInsert[0];
     if (!splitMode && savedRow?.description) {
       recordMerchantMemory(supabase, user.id, {
         description: savedRow.description,
@@ -618,7 +647,7 @@ export default function InputDataV36() {
       subtitle: keepOpen
         ? 'Tersimpan · Silakan catat transaksi berikutnya'
         : (splitMode ? 'Tersimpan ke cashflow' : 'Dicatat & saldo diperbarui'),
-      amount: splitMode ? rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0) : savedRow?.amount,
+      amount: savedTotal,
       type,
     });
 
