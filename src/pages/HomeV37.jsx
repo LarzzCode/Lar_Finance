@@ -58,6 +58,7 @@ import {
 } from '../lib/uiEnhancementsV40';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { getTabCache, setTabCache } from '../lib/tabViewCacheV43';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import AppleWalletStackV42 from '../components/AppleWalletStackV42';
 import AutoInboxSheetV41 from '../components/AutoInboxSheetV41';
@@ -84,16 +85,17 @@ export default function HomeV37() {
   const { user } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { isStealth, toggleStealth } = usePrivacy();
-  const [profile, setProfile] = useState({ full_name: '', avatar_url: '' });
-  const [allTx, setAllTx] = useState([]);
-  const [walletsList, setWalletsList] = useState([]);
-  const [categoriesList, setCategoriesList] = useState([]);
-  const [rulesList, setRulesList] = useState([]);
+  const [initialCache] = useState(() => getTabCache('home', user?.id));
+  const [profile, setProfile] = useState(() => initialCache?.profile || { full_name: '', avatar_url: '' });
+  const [allTx, setAllTx] = useState(() => initialCache?.allTx || []);
+  const [walletsList, setWalletsList] = useState(() => initialCache?.walletsList || []);
+  const [categoriesList, setCategoriesList] = useState(() => initialCache?.categoriesList || []);
+  const [rulesList, setRulesList] = useState(() => initialCache?.rulesList || []);
   const [presets, setPresets] = useState(() => loadQuickPresets(user));
-  const [budgets, setBudgets] = useState([]);
-  const [walletCount, setWalletCount] = useState(0);
-  const [forecastData, setForecastData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [budgets, setBudgets] = useState(() => initialCache?.budgets || []);
+  const [walletCount, setWalletCount] = useState(() => initialCache?.walletCount || 0);
+  const [forecastData, setForecastData] = useState(() => initialCache?.forecastData || null);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [summaryMode, setSummaryMode] = useState('lifetime');
   const [selectedMonthDate, setSelectedMonthDate] = useState(new Date());
 
@@ -105,7 +107,7 @@ export default function HomeV37() {
   const [contextTx, setContextTx] = useState(null);
   const [savingTx, setSavingTx] = useState(false);
   const [receiptViewer, setReceiptViewer] = useState({ open: false, url: '', title: '' });
-  const [inboxItems, setInboxItems] = useState([]);
+  const [inboxItems, setInboxItems] = useState(() => initialCache?.inboxItems || []);
   const [inboxSheetOpen, setInboxSheetOpen] = useState(false);
 
   useEffect(() => {
@@ -164,6 +166,8 @@ export default function HomeV37() {
       supabase.from('transaction_inbox').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     ]);
 
+    const prevCache = getTabCache('home', userId);
+    const nextProfile = profileRes.data || prevCache?.profile || { full_name: '', avatar_url: '' };
     if (profileRes.data) setProfile(profileRes.data);
 
     const transactions = [...(txRes.data || [])].sort(compareTransactionsChronologically);
@@ -172,20 +176,24 @@ export default function HomeV37() {
     const adjustments = adjustmentRes.data || [];
     const enrichedWallets = calculateWalletBalances(rawWallets, transactions, transfers, adjustments);
     const userBudgets = budgetRes.data || [];
+    const nextCategories = categoryRes.data || [];
+    const nextRules = ruleRes.data || [];
+    const nextInbox = !inboxRes.error ? (inboxRes.data || []) : (prevCache?.inboxItems || []);
 
     setAllTx(transactions);
     setWalletsList(enrichedWallets);
-    setCategoriesList(categoryRes.data || []);
-    setRulesList(ruleRes.data || []);
+    setCategoriesList(nextCategories);
+    setRulesList(nextRules);
     setBudgets(userBudgets);
     setWalletCount(rawWallets.length);
-    if (!inboxRes.error) setInboxItems(inboxRes.data || []);
+    if (!inboxRes.error) setInboxItems(nextInbox);
 
     const hasForecastError = [txRes, walletRes, transferRes, adjustmentRes, budgetRes, subRes, recurringRes].some((r) => r.error);
+    let nextForecast = prevCache?.forecastData || null;
     if (!hasForecastError) {
       const sinkingSum = (sinkingRes.data || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
       const goalSum = (goalRes.data || []).reduce((sum, item) => sum + Number(item.current_amount || 0), 0);
-      setForecastData(buildFinancialForecast({
+      nextForecast = buildFinancialForecast({
         transactions,
         wallets: rawWallets,
         transfers,
@@ -194,15 +202,28 @@ export default function HomeV37() {
         subscriptions: subRes.data || [],
         recurring: recurringRes.data || [],
         earmarkedAmount: sinkingSum + goalSum,
-      }));
+      });
+      setForecastData(nextForecast);
     }
+
+    setTabCache('home', userId, {
+      profile: nextProfile,
+      allTx: transactions,
+      walletsList: enrichedWallets,
+      categoriesList: nextCategories,
+      rulesList: nextRules,
+      budgets: userBudgets,
+      walletCount: rawWallets.length,
+      forecastData: nextForecast,
+      inboxItems: nextInbox,
+    });
 
     setLoading(false);
   }, [userId]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load({ silent: Boolean(getTabCache('home', userId)) });
+  }, [load, userId]);
 
   const reloadInboxOnly = useCallback(async () => {
     if (!userId) return;

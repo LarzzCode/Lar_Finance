@@ -5,6 +5,7 @@ import { clearLocalSheetsConfig } from '../lib/googleSheetsSyncV38';
 import { clearUserIdbReceipts } from '../lib/receiptScannerV38';
 import { clearLocalHabitCaches, clearLocalPresetsCache } from '../lib/habitsAndPresetsV39';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { clearAllTabCaches } from '../lib/tabViewCacheV43';
 
 const AuthContext = createContext();
 
@@ -22,7 +23,13 @@ export const AuthProvider = ({ children }) => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser((prev) => {
         const next = session?.user ?? null;
-        if (!next) return null;
+        if (!next) {
+          clearAllTabCaches();
+          return null;
+        }
+        if (prev && prev.id !== next.id) {
+          clearAllTabCaches();
+        }
         if (
           prev
           && prev.id === next.id
@@ -84,7 +91,10 @@ export const AuthProvider = ({ children }) => {
       clearLocalPresetsCache(currentUserId);
       clearLocalHabitCaches(currentUserId);
       clearOfflineQueue(currentUserId);
+      clearAllTabCaches();
       await clearUserIdbReceipts(currentUserId);
+    } else {
+      clearAllTabCaches();
     }
 
     const { error } = await supabase.auth.signOut();

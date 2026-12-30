@@ -53,6 +53,7 @@ import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { showDynamicIsland } from '../lib/iosMotionV42';
+import { getTabCache, setTabCache } from '../lib/tabViewCacheV43';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import CashflowSankeyV41 from '../components/CashflowSankeyV41';
 import CategoryIcon from '../components/CategoryIcon';
@@ -127,10 +128,11 @@ export default function RekapanV37() {
   const [searchParams, setSearchParams] = useSearchParams();
   const summaryRef = useRef(null);
   const [showStickySummary, setShowStickySummary] = useState(false);
-  const [transactions, setTransactions] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [wallets, setWallets] = useState([]);
-  const [rules, setRules] = useState([]);
+  const [initialCache] = useState(() => getTabCache('rekap', user?.id));
+  const [transactions, setTransactions] = useState(() => initialCache?.transactions || []);
+  const [categories, setCategories] = useState(() => initialCache?.categories || []);
+  const [wallets, setWallets] = useState(() => initialCache?.wallets || []);
+  const [rules, setRules] = useState(() => initialCache?.rules || []);
   const [query, setQuery] = useState(() => searchParams.get('q') || '');
   const [timeframe, setTimeframe] = useState('month'); // 'month' | 'week' | 'day'
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'expense' | 'income'
@@ -140,7 +142,7 @@ export default function RekapanV37() {
   const [activePreset, setActivePreset] = useState('all'); // 'all' | '7d' | '30d' | 'month' | 'payday' | 'custom'
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [selected, setSelected] = useState(null);
   const [detailTx, setDetailTx] = useState(null);
   const [contextTx, setContextTx] = useState(null);
@@ -333,14 +335,23 @@ export default function RekapanV37() {
       adjustmentRes.data || [],
     );
 
+    const nextCategories = catRes.data || [];
+    const nextRules = ruleRes.data || [];
+
     setTransactions(txRows);
-    setCategories(catRes.data || []);
+    setCategories(nextCategories);
     setWallets(enrichedWallets);
-    setRules(ruleRes.data || []);
+    setRules(nextRules);
+    setTabCache('rekap', user.id, {
+      transactions: txRows,
+      categories: nextCategories,
+      wallets: enrichedWallets,
+      rules: nextRules,
+    });
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [user?.id]);
+  useEffect(() => { load({ silent: Boolean(getTabCache('rekap', user?.id)) }); }, [user?.id]);
 
   useEffect(() => {
     const refresh = () => load({ silent: true });

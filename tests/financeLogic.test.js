@@ -107,6 +107,13 @@ import {
   computeLiquidFillLevel,
   getLiquidJarTheme,
 } from '../src/lib/goalsAndBurnRateV43.js';
+import {
+  clearAllTabCaches,
+  getTabCache,
+  getTabHeight,
+  setTabCache,
+  setTabHeight,
+} from '../src/lib/tabViewCacheV43.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -1681,6 +1688,31 @@ describe('Liquid Jars & Budget Burn-Rate V4.3 (goalsAndBurnRateV43)', () => {
     // Start of Dec 22 remaining = 900,000 / 10 days = 90,000/day; after spending 40,000 today -> 50,000 left today.
     assert.equal(safe.safePerDay, 90000);
     assert.equal(safe.safeTodayRemaining, 50000);
+  });
+});
+
+describe('In-Memory Tab View & Height Cache (tabViewCacheV43)', () => {
+  it('isolates cached snapshots per userId, validates heights, and clears cleanly', () => {
+    clearAllTabCaches();
+
+    const snapshot = { allTx: [{ id: 1 }] };
+    setTabCache('home', 'user-a', snapshot);
+    assert.deepEqual(getTabCache('home', 'user-a'), snapshot);
+    assert.equal(getTabCache('home', 'user-b'), null);
+    assert.equal(getTabCache('home', ''), null);
+    assert.equal(getTabCache('', 'user-a'), null);
+
+    setTabHeight('/rekap', 2480.7);
+    assert.equal(getTabHeight('/rekap'), 2481);
+    setTabHeight('/invalid', Number.NaN);
+    setTabHeight('/negative', -120);
+    assert.equal(getTabHeight('/invalid'), 0);
+    assert.equal(getTabHeight('/negative'), 0);
+    assert.equal(getTabHeight('/missing'), 0);
+
+    clearAllTabCaches();
+    assert.equal(getTabCache('home', 'user-a'), null);
+    assert.equal(getTabHeight('/rekap'), 0);
   });
 });
 

@@ -20,6 +20,7 @@ import {
   shouldCommitSwipe,
   UI_EVENTS,
 } from '../lib/uiEnhancementsV40';
+import { getTabHeight, setTabHeight } from '../lib/tabViewCacheV43';
 
 const PULL_READY_PX = 64;
 const SETTLE_PULL_PX = 56;
@@ -153,7 +154,15 @@ export default function MobileGesturesShellV40({
   });
 
   useEffect(() => {
-    locationPathRef.current = location.pathname;
+    const activePath = location.pathname;
+    locationPathRef.current = activePath;
+    return () => {
+      const currentHeight = Math.max(
+        document.documentElement?.scrollHeight || 0,
+        document.body?.scrollHeight || 0,
+      );
+      setTabHeight(activePath, currentHeight);
+    };
   }, [location.pathname]);
 
   useEffect(() => {
@@ -217,14 +226,43 @@ export default function MobileGesturesShellV40({
       }, delayMs);
     };
 
+    const applyInstantScroll = (top) => {
+      const safeTop = Math.max(0, Math.round(Number(top) || 0));
+      const rootEl = document.documentElement;
+      if (rootEl) rootEl.style.scrollBehavior = 'auto';
+      try {
+        window.scrollTo({ top: safeTop, behavior: 'instant' });
+      } catch {
+        window.scrollTo(0, safeTop);
+      }
+      if (Math.abs(window.scrollY - safeTop) > 1) {
+        if (rootEl) rootEl.scrollTop = safeTop;
+        if (document.body) document.body.scrollTop = safeTop;
+      }
+    };
+
     const cancelScrollSync = () => {
       if (typeof scrollSyncCleanupRef.current === 'function') {
         scrollSyncCleanupRef.current();
       }
     };
 
-    const syncSwipeScrollPosition = (targetRatio) => {
+    const syncSwipeScrollPosition = (targetRatio, { cachedHeight = 0, onFirstPosition } = {}) => {
       cancelScrollSync();
+
+      const rootEl = document.documentElement;
+      const contentEl = contentRef.current;
+      const prevScrollBehavior = rootEl ? rootEl.style.scrollBehavior : '';
+      if (rootEl) rootEl.style.scrollBehavior = 'auto';
+
+      let didReveal = false;
+      const revealOnce = () => {
+        if (didReveal) return;
+        didReveal = true;
+        if (typeof onFirstPosition === 'function') {
+          onFirstPosition();
+        }
+      };
 
       if (targetRatio <= 0) {
         let active = true;
@@ -233,38 +271,51 @@ export default function MobileGesturesShellV40({
           if (!active) return;
           active = false;
           if (rafId) window.cancelAnimationFrame(rafId);
+          if (rootEl) rootEl.style.scrollBehavior = prevScrollBehavior;
+          revealOnce();
           if (scrollSyncCleanupRef.current === cleanup) {
             scrollSyncCleanupRef.current = null;
           }
         };
         scrollSyncCleanupRef.current = cleanup;
-        window.scrollTo({ top: 0, behavior: 'auto' });
+        applyInstantScroll(0);
         rafId = window.requestAnimationFrame(() => {
           rafId = 0;
           if (!active) return;
-          window.scrollTo({ top: 0, behavior: 'auto' });
+          applyInstantScroll(0);
           cleanup();
         });
         return;
       }
 
+      if (contentEl && cachedHeight > window.innerHeight) {
+        contentEl.style.minHeight = `${Math.round(cachedHeight)}px`;
+      }
+
       let active = true;
       let raf1 = 0;
-      let raf2 = 0;
       let resizeRaf = 0;
       let timer = 0;
       let observer = null;
+
+      const clearMinHeight = () => {
+        if (contentRef.current) {
+          contentRef.current.style.minHeight = '';
+        }
+      };
 
       const cleanup = () => {
         if (!active) return;
         active = false;
         if (raf1) window.cancelAnimationFrame(raf1);
-        if (raf2) window.cancelAnimationFrame(raf2);
         if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
         if (timer) window.clearTimeout(timer);
         if (observer) observer.disconnect();
         window.removeEventListener('touchstart', cleanup);
         window.removeEventListener('wheel', cleanup);
+        clearMinHeight();
+        if (rootEl) rootEl.style.scrollBehavior = prevScrollBehavior;
+        revealOnce();
         if (scrollSyncCleanupRef.current === cleanup) {
           scrollSyncCleanupRef.current = null;
         }
@@ -281,8 +332,8 @@ export default function MobileGesturesShellV40({
           targetScrollHeight: scrollHeight,
           innerHeight: window.innerHeight,
         });
-        if (Math.abs(window.scrollY - targetTop) > 2) {
-          window.scrollTo({ top: targetTop, behavior: 'auto' });
+        if (Math.abs(window.scrollY - targetTop) > 1) {
+          applyInstantScroll(targetTop);
         }
       };
 
@@ -290,10 +341,9 @@ export default function MobileGesturesShellV40({
 
       raf1 = window.requestAnimationFrame(() => {
         raf1 = 0;
-        raf2 = window.requestAnimationFrame(() => {
-          raf2 = 0;
-          applyTargetScroll();
-        });
+        if (!active) return;
+        applyTargetScroll();
+        revealOnce();
       });
 
       if (typeof ResizeObserver === 'function' && contentRef.current) {
@@ -301,15 +351,19 @@ export default function MobileGesturesShellV40({
           if (!active || resizeRaf) return;
           resizeRaf = window.requestAnimationFrame(() => {
             resizeRaf = 0;
+            if (!active) return;
             applyTargetScroll();
           });
         });
         observer.observe(contentRef.current);
+        if (contentRef.current.firstElementChild) {
+          observer.observe(contentRef.current.firstElementChild);
+        }
       }
 
       window.addEventListener('touchstart', cleanup, { passive: true, once: true });
       window.addEventListener('wheel', cleanup, { passive: true, once: true });
-      timer = window.setTimeout(cleanup, 1400);
+      timer = window.setTimeout(cleanup, 900);
     };
 
     const onTouchStart = (event) => {
@@ -509,12 +563,15 @@ export default function MobileGesturesShellV40({
         swipeCommitRef.current = false;
 
         if (!isCancel && targetTab) {
+          const sourceHeight = Math.max(
+            document.documentElement?.scrollHeight || 0,
+            document.body?.scrollHeight || 0,
+          );
+          setTabHeight(locationPathRef.current, sourceHeight);
+          const cachedHeight = getTabHeight(targetTab.path);
           const sourceRatio = computeScrollRatio({
             scrollY: window.scrollY,
-            scrollHeight: Math.max(
-              document.documentElement?.scrollHeight || 0,
-              document.body?.scrollHeight || 0,
-            ),
+            scrollHeight: sourceHeight,
             innerHeight: window.innerHeight,
           });
 
@@ -532,8 +589,10 @@ export default function MobileGesturesShellV40({
                 onSwipeNavigateRef.current(commitDir);
               }
               navigateRef.current(targetTab.path);
-              syncSwipeScrollPosition(sourceRatio);
-              clearContentTransform();
+              syncSwipeScrollPosition(sourceRatio, {
+                cachedHeight,
+                onFirstPosition: clearContentTransform,
+              });
             }, SWIPE_COMMIT_DURATION_MS);
           } else {
             clearContentTransform();
@@ -541,7 +600,7 @@ export default function MobileGesturesShellV40({
               onSwipeNavigateRef.current(commitDir);
             }
             navigateRef.current(targetTab.path);
-            syncSwipeScrollPosition(sourceRatio);
+            syncSwipeScrollPosition(sourceRatio, { cachedHeight });
           }
         } else {
           springReset(SWIPE_SNAP_TRANSITION, 290);
