@@ -1,4 +1,5 @@
 import { format, isSameMonth, subDays } from 'date-fns';
+import { invalidateTabDataCache } from './tabViewCacheV43.js';
 
 export const UI_EVENTS = {
   OPEN_COMMAND_PALETTE: 'larfinance:open-command-palette',
@@ -10,6 +11,9 @@ export const UI_EVENTS = {
 };
 
 export function dispatchUiEvent(name, detail) {
+  if (name === UI_EVENTS.TRANSACTIONS_CHANGED) {
+    invalidateTabDataCache();
+  }
   if (
     typeof window !== 'undefined'
     && typeof window.dispatchEvent === 'function'

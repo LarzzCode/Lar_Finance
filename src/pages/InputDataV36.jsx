@@ -87,6 +87,7 @@ export default function InputDataV36() {
   const [frequencies, setFrequencies] = useState({});
   const [showAll, setShowAll] = useState(false);
   const [categoryManual, setCategoryManual] = useState(false);
+  const [walletManual, setWalletManual] = useState(() => Boolean(searchParams.get('wallet')));
   const [matchedRule, setMatchedRule] = useState(null);
   const [splitMode, setSplitMode] = useState(false);
   const [splits, setSplits] = useState([newSplitRow(), newSplitRow()]);
@@ -143,6 +144,7 @@ export default function InputDataV36() {
       && availableWallets.some((wallet) => String(wallet.id) === String(preset.wallet_id))
     ) {
       setSelectedWallet(String(preset.wallet_id));
+      setWalletManual(true);
     }
 
     const targetType = preset.type === 'income' ? 'income' : 'expense';
@@ -261,7 +263,7 @@ export default function InputDataV36() {
     if (rule && categories.some((item) => String(item.id) === String(rule.category_id))) {
       setSelectedCategory(rule.category_id);
       setMatchedRule(rule);
-      if (rule.wallet_id && wallets.some((wallet) => String(wallet.id) === String(rule.wallet_id))) {
+      if (!walletManual && rule.wallet_id && wallets.some((wallet) => String(wallet.id) === String(rule.wallet_id))) {
         setSelectedWallet(rule.wallet_id);
       }
       return;
@@ -281,7 +283,7 @@ export default function InputDataV36() {
     if (smartCatId) {
       setSelectedCategory(smartCatId);
     }
-  }, [description, rules, type, splitMode, categoryManual, categories, wallets, historyTransactions, dataLoading]);
+  }, [description, rules, type, splitMode, categoryManual, walletManual, categories, wallets, historyTransactions, dataLoading]);
 
   const sortedCategories = useMemo(
     () => [...categories].sort(
@@ -381,7 +383,7 @@ export default function InputDataV36() {
         if (parsed.merchant) {
           setDescription(parsed.merchant);
         }
-        if (parsed.matchedWalletId) {
+        if (!walletManual && parsed.matchedWalletId) {
           setSelectedWallet(parsed.matchedWalletId);
         }
         if (parsed.suggestedCategoryId && !splitMode && parsed.type === type) {
@@ -403,7 +405,7 @@ export default function InputDataV36() {
       setScanningReceipt(false);
       setScanProgress(0);
     }
-  }, [wallets, sortedCategories, rules, historyTransactions, date, type, splitMode]);
+  }, [wallets, sortedCategories, rules, historyTransactions, date, type, splitMode, walletManual]);
 
   useEffect(() => {
     const onPaste = (event) => {
@@ -967,7 +969,10 @@ export default function InputDataV36() {
                     id="tx-wallet"
                     name="walletId"
                     value={selectedWallet}
-                    onChange={(e) => setSelectedWallet(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedWallet(e.target.value);
+                      setWalletManual(true);
+                    }}
                     className="w-full min-h-[48px] mt-2 rounded-2xl px-4 py-3 font-medium text-sm outline-none"
                   >
                     {wallets.map((wallet) => (

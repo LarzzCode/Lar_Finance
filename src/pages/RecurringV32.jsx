@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 const emptyForm = {
   name: '',
@@ -162,6 +163,7 @@ export default function RecurringV32() {
     setPostingId(null);
     if (error) return toast.error(error.message || 'Gagal mencatat transaksi rutin');
     toast.success(`${item.name} masuk ke transaksi bulan ini`);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     load();
   };
 

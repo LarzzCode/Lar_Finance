@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 const emptyDebt = {
   kind: 'payable',
@@ -193,6 +194,9 @@ export default function DebtsV36() {
 
     setSaving(false);
     toast.success(payment.syncWallet ? 'Pembayaran & mutasi dompet berhasil dicatat' : 'Pembayaran dicatat');
+    if (payment.syncWallet) {
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    }
     triggerAutoSheetsSync(supabase, user);
     setPaymentModal(false);
     setActiveDebt(null);

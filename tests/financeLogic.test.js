@@ -58,6 +58,7 @@ import {
   computeTargetScrollTop,
   computeWalletAllocations,
   DEFAULT_DASHBOARD_WIDGETS,
+  dispatchUiEvent,
   evaluateAmountExpression,
   filterCommandItems,
   getAdjacentMobileTab,
@@ -69,6 +70,7 @@ import {
   sanitizeAppearanceSettings,
   sanitizeDashboardLayout,
   shouldCommitSwipe,
+  UI_EVENTS,
 } from '../src/lib/uiEnhancementsV40.js';
 import {
   extractIndonesianAmount,
@@ -112,6 +114,7 @@ import {
   clearAllTabCaches,
   getTabCache,
   getTabHeight,
+  invalidateTabDataCache,
   setTabCache,
   setTabHeight,
 } from '../src/lib/tabViewCacheV43.js';
@@ -1779,6 +1782,19 @@ describe('In-Memory Tab View & Height Cache (tabViewCacheV43)', () => {
     clearAllTabCaches();
     assert.equal(getTabCache('home', 'user-a'), null);
     assert.equal(getTabHeight('/rekap'), 0);
+
+    // invalidateTabDataCache clears stale snapshots while keeping measured heights
+    setTabCache('home', 'user-a', snapshot);
+    setTabHeight('/rekap', 1920);
+    invalidateTabDataCache();
+    assert.equal(getTabCache('home', 'user-a'), null);
+    assert.equal(getTabHeight('/rekap'), 1920);
+
+    // UI_EVENTS.TRANSACTIONS_CHANGED automatically invalidates cached tab data
+    setTabCache('home', 'user-a', snapshot);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
+    assert.equal(getTabCache('home', 'user-a'), null);
+    assert.equal(getTabHeight('/rekap'), 1920);
   });
 });
 

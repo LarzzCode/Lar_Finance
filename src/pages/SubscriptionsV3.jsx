@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { currentMonthRange, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { isBillPaidInMonth } from '../lib/forecastingV33';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 const dueStatus = (dueDate, paid) => {
   if (paid) return { label: 'Lunas', tone: 'emerald' };
@@ -126,6 +127,7 @@ export default function SubscriptionsV3() {
     if (error) return toast.error(error.message);
     confetti({ particleCount: 80, spread: 60, origin: { y: 0.7 } });
     toast.success(`${paying.name} dicatat sebagai lunas`);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     setPaying(null);
     load();
   };

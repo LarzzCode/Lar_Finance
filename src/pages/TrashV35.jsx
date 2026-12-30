@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { extractTransactionTime, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 export default function TrashV35() {
   const { user } = useAuth();
@@ -41,6 +42,7 @@ export default function TrashV35() {
 
     toast.success('Transaksi dipulihkan');
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     load();
   };
 

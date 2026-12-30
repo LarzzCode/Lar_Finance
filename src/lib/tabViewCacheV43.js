@@ -32,6 +32,10 @@ export function setTabHeight(pathname, height) {
   tabHeightCache.set(String(pathname), Math.round(numeric));
 }
 
+export function invalidateTabDataCache() {
+  tabDataCache.clear();
+}
+
 export function clearAllTabCaches() {
   tabDataCache.clear();
   tabHeightCache.clear();

@@ -28,6 +28,7 @@ import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import {
   computeWalletAllocations,
+  dispatchUiEvent,
   loadWalletStyles,
   resolveWalletVisual,
   saveWalletStyle,
@@ -241,6 +242,7 @@ export default function DompetV35() {
     if (result.error) return toast.error(result.error.message);
     toast.success(editData ? 'Dompet diperbarui' : 'Dompet ditambahkan');
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     close();
     load({ silent: true });
   };
@@ -270,6 +272,7 @@ export default function DompetV35() {
     if (deleteError) return toast.error(deleteError.message);
     toast.success('Dompet dihapus');
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     load({ silent: true });
   };
 

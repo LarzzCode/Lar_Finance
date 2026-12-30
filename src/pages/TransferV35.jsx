@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { ArrowLeft, ArrowRightLeft, CalendarDays, CheckCircle2, WalletCards } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -7,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { calculateWalletBalances, fetchAllUserRows, rupiah } from '../lib/financeDataV35';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { showDynamicIsland } from '../lib/iosMotionV42';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 export default function TransferV35() {
   const { user } = useAuth();
@@ -16,7 +18,7 @@ export default function TransferV35() {
   const [wallets, setWallets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ from: '', to: '', amount: '', date: new Date().toISOString().slice(0, 10), note: '' });
+  const [form, setForm] = useState({ from: '', to: '', amount: '', date: format(new Date(), 'yyyy-MM-dd'), note: '' });
 
   const load = async () => {
     if (!user) return;
@@ -87,6 +89,7 @@ export default function TransferV35() {
       type: null,
     });
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     navigate('/wallet');
   };
 

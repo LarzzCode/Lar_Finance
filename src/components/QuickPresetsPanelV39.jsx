@@ -21,6 +21,7 @@ import {
 } from '../lib/habitsAndPresetsV39';
 import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
 import NativeModalDialog from './NativeModalDialog';
 
@@ -208,6 +209,7 @@ export default function QuickPresetsPanelV39({
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: [row] });
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
       setLoggingId('');
       toast.success(`Offline · "${preset.label}" masuk antrean lokal`);
       return;
@@ -226,6 +228,7 @@ export default function QuickPresetsPanelV39({
     if (insertError) {
       if (isNetworkFailure(insertError)) {
         enqueueOfflineItem(user.id, { targetTable: 'transactions', rows: [row] });
+        dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
         toast.success(`Koneksi terputus · "${preset.label}" masuk antrean lokal`);
         return;
       }
@@ -234,6 +237,7 @@ export default function QuickPresetsPanelV39({
     }
 
     triggerAutoSheetsSync(supabase, user);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     toast.success(`${preset.label} · ${rupiah(row.amount)} tercatat`);
     onTransactionLogged?.();
   };

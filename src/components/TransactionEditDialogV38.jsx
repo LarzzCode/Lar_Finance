@@ -684,6 +684,7 @@ export default function TransactionEditDialogV38({
       }
 
       triggerAutoSheetsSync(supabase, user);
+      dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
       onSaved();
       onClose();
     } catch (err) {
