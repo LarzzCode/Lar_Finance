@@ -8,6 +8,7 @@ import {
   extractReceiptRef,
   extractTransactionTime,
   fetchAllUserRows,
+  isInternalSystemTag,
   mergeEditedTransactionTags,
   normalizeTransactionTime,
   parseUserTagsInput,
@@ -129,6 +130,17 @@ import {
   RADIAL_FAB_ACTIONS,
   triggerCashflowPulse,
 } from '../src/lib/iosSpatialV44.js';
+import {
+  applyKeypadInput,
+  buildLiveActivitySummary,
+  buildRefundLinkedTags,
+  buildTimelineScrubBuckets,
+  computeAmountDisplayScale,
+  computeScrubBucketIndex,
+  findDuplicateTransactionCandidate,
+  findRefundMatchCandidate,
+  shouldTriggerSwipeBackspace,
+} from '../src/lib/iosCraftAndShieldV45.js';
 
 describe('fetchAllUserRows', () => {
   it('fetches all pages beyond the 1,000-row PostgREST limit', async () => {
@@ -1929,5 +1941,265 @@ describe('iOS Spatial Physics & Craft V4.4 (iosSpatialV44)', () => {
     assert.equal(consumePendingCashflowPulse(8000), null);
   });
 });
+
+describe('iOS Tactile Craft & Auto-Shield V4.5 (iosCraftAndShieldV45)', () => {
+  it('hides and preserves internal refund-of: and refund-by: tags across user tag edits', () => {
+    assert.equal(isInternalSystemTag('refund-of:42'), true);
+    assert.equal(isInternalSystemTag('refund-by:99'), true);
+    assert.equal(isInternalSystemTag('refund'), false);
+
+    const original = ['refund', 'refund-of:42', 'kopi', 'time:10:15'];
+    assert.deepEqual(visibleUserTags(original), ['refund', 'kopi']);
+
+    const merged = mergeEditedTransactionTags(original, 'refund, makan', '', '10:30');
+    assert.ok(merged.includes('refund-of:42'));
+    assert.ok(merged.includes('time:10:30'));
+    assert.ok(merged.includes('refund'));
+    assert.ok(merged.includes('makan'));
+  });
+
+  it('handles Apple Glass Keypad input, auto-scaling typography, and swipe-to-backspace threshold', () => {
+    assert.equal(applyKeypadInput('', '000'), '');
+    assert.equal(applyKeypadInput('0', '5'), '5');
+    assert.equal(applyKeypadInput('15', '000'), '15000');
+    assert.equal(applyKeypadInput('15000', '+'), '15000+');
+    assert.equal(applyKeypadInput('15000+', '×'), '15000×');
+    assert.equal(applyKeypadInput('15000+5000', 'EVAL'), '20000');
+    assert.equal(applyKeypadInput('20000', 'BACKSPACE'), '2000');
+    assert.equal(applyKeypadInput('2000', 'CLEAR'), '');
+
+    const shortScale = computeAmountDisplayScale('25.000');
+    const longScale = computeAmountDisplayScale('1.250.000.000.000');
+    assert.notEqual(shortScale, longScale);
+
+    assert.equal(shouldTriggerSwipeBackspace({ dx: -48, dy: 8 }), true);
+    assert.equal(shouldTriggerSwipeBackspace({ dx: 45, dy: 5 }), true);
+    assert.equal(shouldTriggerSwipeBackspace({ dx: -20, dy: 2 }), false);
+    assert.equal(shouldTriggerSwipeBackspace({ dx: -42, dy: 40 }), false);
+  });
+
+  it('builds multi-page timeline scrub buckets for day, week, and month timeframes', () => {
+    const tx = [
+      { id: 1, transaction_date: '2026-12-30', amount: 15000, categories: { type: 'expense' } },
+      { id: 2, transaction_date: '2026-12-30', amount: 50000, categories: { type: 'income' } },
+      { id: 3, transaction_date: '2026-12-20', amount: 30000, categories: { type: 'expense' } },
+      { id: 4, transaction_date: '2026-11-28', amount: 100000, categories: { type: 'expense' } },
+    ];
+
+    const dayBuckets = buildTimelineScrubBuckets(tx, 2, 'day');
+    assert.equal(dayBuckets.length, 3);
+    assert.equal(dayBuckets[0].key, '2026-12-30');
+    assert.equal(dayBuckets[0].page, 1);
+    assert.equal(dayBuckets[0].count, 2);
+    assert.equal(dayBuckets[0].net, 35000);
+    assert.equal(dayBuckets[1].page, 2);
+    assert.equal(dayBuckets[2].page, 2);
+
+    const weekBuckets = buildTimelineScrubBuckets(tx, 2, 'week');
+    assert.ok(weekBuckets.length >= 2);
+
+    const monthBuckets = buildTimelineScrubBuckets(tx, 2, 'month');
+    assert.equal(monthBuckets.length, 2);
+    assert.equal(monthBuckets[0].key, '2026-12');
+    assert.equal(monthBuckets[1].key, '2026-11');
+
+    assert.equal(computeScrubBucketIndex(0, 5), 0);
+    assert.equal(computeScrubBucketIndex(1, 5), 4);
+    assert.equal(computeScrubBucketIndex(0.5, 5), 2);
+    assert.equal(computeScrubBucketIndex(0.5, 0), -1);
+  });
+
+  it('computes Live Activity summary priority across inbox, over-budget, tight-pacing, bill, and calm states', () => {
+    const now = new Date(2026, 11, 20, 12, 0, 0); // Dec 20, 2026 (12 days left incl. today)
+
+    const inboxState = buildLiveActivitySummary({
+      inboxItems: [{ id: 'i1' }, { id: 'i2' }],
+      budgets: [{ amount: 1200000, category_id: 1 }],
+      transactions: [],
+      subscriptions: [],
+      now,
+    });
+    assert.equal(inboxState.status, 'inbox');
+    assert.equal(inboxState.pendingInboxCount, 2);
+    assert.equal(inboxState.hasSignal, true);
+
+    const overState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [{ amount: 1200000, category_id: 1 }], // 100k/day
+      transactions: [
+        { amount: 150000, category_id: 1, transaction_date: '2026-12-20', categories: { type: 'expense' } },
+      ],
+      now,
+    });
+    assert.equal(overState.status, 'over');
+    assert.ok(overState.safeTodayRemaining < 0);
+
+    const tightState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [{ amount: 1200000, category_id: 1 }], // 100k/day
+      transactions: [
+        { amount: 85000, category_id: 1, transaction_date: '2026-12-20', categories: { type: 'expense' } },
+      ],
+      now,
+    });
+    assert.equal(tightState.status, 'tight');
+    assert.equal(tightState.pacingPct, 85);
+
+    const billState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [],
+      transactions: [],
+      subscriptions: [{ id: 7, name: 'Internet', amount: 250000, due_date: 22, category_id: 2 }],
+      now,
+    });
+    assert.equal(billState.status, 'bill');
+    assert.equal(billState.compactLabel, 'Tagihan H-2');
+
+    const calmState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [{ amount: 1200000, category_id: 1 }],
+      transactions: [],
+      subscriptions: [],
+      now,
+    });
+    assert.equal(calmState.status, 'calm');
+    assert.equal(calmState.hasSignal, true);
+  });
+
+  it('detects 10-min duplicate entries with offsetless UTC timestamps and 7-day refund/cashback matches', () => {
+    const existing = [
+      {
+        id: 101,
+        amount: 28000,
+        description: 'Kopi Kenangan',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-30',
+        created_at: '2026-12-30T10:00:00.000000', // offsetless UTC
+        tags: [],
+        categories: { type: 'expense' },
+      },
+      {
+        id: 102,
+        amount: 120000,
+        description: 'Tokopedia Jaket',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-27',
+        created_at: '2026-12-27T08:00:00.000000',
+        tags: [],
+        categories: { type: 'expense' },
+      },
+      {
+        id: 103,
+        amount: 50000,
+        description: 'Shopee Sepatu',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-26',
+        created_at: '2026-12-26T08:00:00.000000',
+        tags: ['refunded', 'refund-by:200'],
+        categories: { type: 'expense' },
+      },
+    ];
+
+    // Inside 10-minute window with offsetless vs +00:00 timestamps
+    const dupHit = findDuplicateTransactionCandidate({
+      candidate: {
+        id: 999,
+        amount: 28000,
+        description: 'Kopi Kenangan Qris',
+        wallet_id: 'w-bca',
+        type: 'expense',
+        created_at: '2026-12-30T10:06:00.000+00:00',
+      },
+      existingTransactions: existing,
+      windowMinutes: 10,
+    });
+    assert.equal(dupHit?.duplicateTx.id, 101);
+    assert.equal(dupHit?.minutesAgo, 6);
+
+    // Outside 10-minute window -> null
+    assert.equal(
+      findDuplicateTransactionCandidate({
+        candidate: {
+          id: 999,
+          amount: 28000,
+          description: 'Kopi Kenangan',
+          wallet_id: 'w-bca',
+          type: 'expense',
+          created_at: '2026-12-30T10:25:00.000+00:00',
+        },
+        existingTransactions: existing,
+        windowMinutes: 10,
+      }),
+      null,
+    );
+
+    // Different wallet -> null
+    assert.equal(
+      findDuplicateTransactionCandidate({
+        candidate: {
+          id: 999,
+          amount: 28000,
+          description: 'Kopi Kenangan',
+          wallet_id: 'w-tunai',
+          type: 'expense',
+          created_at: '2026-12-30T10:03:00.000+00:00',
+        },
+        existingTransactions: existing,
+        windowMinutes: 10,
+      }),
+      null,
+    );
+
+    // Full refund within 7 days
+    const fullRefund = findRefundMatchCandidate({
+      incomeTx: {
+        id: 301,
+        amount: 120000,
+        description: 'Tokopedia Batal',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-30',
+      },
+      existingTransactions: existing,
+      maxDaysBack: 7,
+    });
+    assert.equal(fullRefund?.expenseTx.id, 102);
+    assert.equal(fullRefund?.matchType, 'full_refund');
+    assert.equal(fullRefund?.daysAgo, 3);
+
+    // Partial cashback keyword match
+    const partialRefund = findRefundMatchCandidate({
+      incomeTx: {
+        id: 302,
+        amount: 15000,
+        description: 'Cashback Tokopedia',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-30',
+      },
+      existingTransactions: existing,
+      maxDaysBack: 7,
+    });
+    assert.equal(partialRefund?.expenseTx.id, 102);
+    assert.equal(partialRefund?.matchType, 'partial_refund');
+
+    // Already-refunded expense (id 103) is excluded
+    const excluded = findRefundMatchCandidate({
+      incomeTx: {
+        id: 303,
+        amount: 50000,
+        description: 'Refund Shopee Sepatu',
+        wallet_id: 'w-bca',
+        transaction_date: '2026-12-30',
+      },
+      existingTransactions: existing,
+      maxDaysBack: 7,
+    });
+    assert.equal(excluded, null);
+
+    // Tag linking stays deduplicated and consistent
+    assert.deepEqual(buildRefundLinkedTags(['kopi'], 102, 'income'), ['kopi', 'refund', 'refund-of:102']);
+    assert.deepEqual(buildRefundLinkedTags(['belanja', 'refunded'], 301, 'expense'), ['belanja', 'refunded', 'refund-by:301']);
+  });
+});
+
 
 

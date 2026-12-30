@@ -20,6 +20,7 @@ import { confirmDialog } from '../lib/confirmDialogV40';
 import { showDynamicIsland } from '../lib/iosMotionV42';
 import { triggerCashflowPulse } from '../lib/iosSpatialV44';
 import { partitionInboxWithPairs } from '../lib/transferPairDetectorV43';
+import { runPostSaveAutoShield } from '../lib/autoShieldRunnerV45';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
 import NativeModalDialog from './NativeModalDialog';
@@ -162,7 +163,7 @@ export default function AutoInboxSheetV41({
     }
 
     setSaving(true);
-    const { error } = await supabase.rpc('confirm_inbox_item', {
+    const { data: createdTxId, error } = await supabase.rpc('confirm_inbox_item', {
       p_item_id: activeItem.id,
       p_category_id: Number(categoryId),
       p_wallet_id: walletId,
@@ -195,6 +196,22 @@ export default function AutoInboxSheetV41({
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
+    if (createdTxId) {
+      runPostSaveAutoShield({
+        supabase,
+        user,
+        savedTx: {
+          id: createdTxId,
+          amount: numericAmount,
+          description: label,
+          wallet_id: walletId,
+          transaction_date: transactionDate,
+          type: formType,
+          tags: Array.isArray(activeItem.tags) ? activeItem.tags : [],
+          created_at: new Date().toISOString(),
+        },
+      });
+    }
     if (onChanged) onChanged();
 
     const remainingCount = items.filter((item) => item.id !== activeItem.id).length;

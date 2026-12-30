@@ -42,6 +42,17 @@ export const isInternalSystemTag = (tag) => {
     normalized.startsWith('receipt:')
     || normalized.startsWith('bill:')
     || normalized.startsWith('time:')
+    || normalized.startsWith('refund-of:')
+    || normalized.startsWith('refund-by:')
+  );
+};
+
+const isPreservedMetaTag = (tag) => {
+  const normalized = String(tag || '').trim().toLowerCase();
+  return (
+    normalized.startsWith('bill:')
+    || normalized.startsWith('refund-of:')
+    || normalized.startsWith('refund-by:')
   );
 };
 
@@ -72,14 +83,12 @@ export const parseUserTagsInput = (value) =>
 export const withReceiptTag = (userTags = [], receiptRef = '', transactionTime = undefined) => {
   const normalizedInput = Array.isArray(userTags) ? userTags : parseUserTagsInput(userTags);
   const cleaned = visibleUserTags(normalizedInput);
-  const billTags = (Array.isArray(userTags) ? userTags : []).filter((tag) =>
-    String(tag || '').toLowerCase().startsWith('bill:')
-  );
+  const metaTags = (Array.isArray(userTags) ? userTags : []).filter(isPreservedMetaTag);
   const resolvedTime =
     transactionTime === undefined
       ? extractTransactionTime(Array.isArray(userTags) ? userTags : [])
       : normalizeTransactionTime(transactionTime);
-  const next = [...cleaned, ...billTags];
+  const next = [...cleaned, ...metaTags];
   if (resolvedTime) next.push(`time:${resolvedTime}`);
   if (receiptRef) next.push(`receipt:${receiptRef}`);
   return next;
@@ -94,14 +103,12 @@ export const mergeEditedTransactionTags = (
   const editedUserTags = Array.isArray(userTagsInput)
     ? visibleUserTags(userTagsInput)
     : parseUserTagsInput(userTagsInput);
-  const preservedBillTags = (Array.isArray(originalTags) ? originalTags : []).filter((tag) =>
-    String(tag || '').toLowerCase().startsWith('bill:')
-  );
+  const preservedMetaTags = (Array.isArray(originalTags) ? originalTags : []).filter(isPreservedMetaTag);
   const resolvedTime =
     nextTransactionTime === undefined
       ? extractTransactionTime(originalTags)
       : normalizeTransactionTime(nextTransactionTime);
-  const next = [...editedUserTags, ...preservedBillTags];
+  const next = [...editedUserTags, ...preservedMetaTags];
   if (resolvedTime) next.push(`time:${resolvedTime}`);
   if (nextReceiptRef) next.push(`receipt:${nextReceiptRef}`);
   return next;

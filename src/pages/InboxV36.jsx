@@ -11,6 +11,7 @@ import { enqueueOfflineItem, isNetworkFailure } from '../lib/offlineQueue';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { partitionInboxWithPairs } from '../lib/transferPairDetectorV43';
+import { runPostSaveAutoShield } from '../lib/autoShieldRunnerV45';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import AutoInboxSheetV41 from '../components/AutoInboxSheetV41';
 import TransferPairCardV43 from '../components/TransferPairCardV43';
@@ -171,7 +172,7 @@ export default function InboxV36() {
     if (!selected.wallet_id) return toast.error('Pilih dompet');
 
     setPostingId(item.id);
-    const { error } = await supabase.rpc('confirm_inbox_item', {
+    const { data: createdTxId, error } = await supabase.rpc('confirm_inbox_item', {
       p_item_id: item.id,
       p_category_id: Number(selected.category_id),
       p_wallet_id: selected.wallet_id,
@@ -184,6 +185,22 @@ export default function InboxV36() {
     triggerAutoSheetsSync(supabase, user);
     dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
+    if (createdTxId) {
+      runPostSaveAutoShield({
+        supabase,
+        user,
+        savedTx: {
+          id: createdTxId,
+          amount: Number(item.amount || 0),
+          description: item.description || '',
+          wallet_id: selected.wallet_id,
+          transaction_date: item.transaction_date,
+          type: item.type || 'expense',
+          tags: Array.isArray(item.tags) ? item.tags : [],
+          created_at: new Date().toISOString(),
+        },
+      });
+    }
     load();
   };
 

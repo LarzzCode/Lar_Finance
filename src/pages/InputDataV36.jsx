@@ -45,7 +45,8 @@ import { triggerCashflowPulse } from '../lib/iosSpatialV44';
 import { recordMerchantMemory } from '../lib/merchantMemoryV42';
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import { dispatchUiEvent, evaluateAmountExpression, UI_EVENTS } from '../lib/uiEnhancementsV40';
-import AmountCalculatorBarV40 from '../components/AmountCalculatorBarV40';
+import { runPostSaveAutoShield } from '../lib/autoShieldRunnerV45';
+import AppleAmountKeypadV45 from '../components/AppleAmountKeypadV45';
 import CategoryIcon from '../components/CategoryIcon';
 import NativeModalDialog from '../components/NativeModalDialog';
 import LiveCameraModal from '../components/LiveCameraModal';
@@ -603,7 +604,10 @@ export default function InputDataV36() {
 
     let result;
     try {
-      result = await supabase.from('transactions').insert(rowsToInsert);
+      result = await supabase
+        .from('transactions')
+        .insert(rowsToInsert)
+        .select('id, amount, description, wallet_id, category_id, transaction_date, created_at, tags');
     } catch (networkErr) {
       result = { error: networkErr };
     }
@@ -631,7 +635,8 @@ export default function InputDataV36() {
       return toast.error(result.error.message || 'Gagal menyimpan transaksi');
     }
 
-    const savedRow = rowsToInsert[0];
+    const insertedRow = Array.isArray(result?.data) ? result.data[0] : null;
+    const savedRow = insertedRow || rowsToInsert[0];
     const savedTotal = splitMode
       ? rowsToInsert.reduce((s, r) => s + Number(r.amount || 0), 0)
       : Number(savedRow?.amount || 0);
@@ -665,6 +670,14 @@ export default function InputDataV36() {
       amount: savedTotal,
       type,
     });
+
+    if (!splitMode && insertedRow?.id) {
+      runPostSaveAutoShield({
+        supabase,
+        user,
+        savedTx: { ...insertedRow, type },
+      });
+    }
 
     if (keepOpen) {
       resetFormFields();
@@ -886,36 +899,13 @@ export default function InputDataV36() {
                 ))}
               </div>
 
-              <div className="pt-9 pb-5 text-center space-y-4">
-                <div>
-                  <label htmlFor="transaction-amount" className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 block mb-3">
-                    Nominal transaksi · bisa hitung langsung (mis. 15k+5k)
-                  </label>
-                  <div className="flex items-baseline justify-center gap-2">
-                    <span className="text-lg text-slate-400">Rp</span>
-                    <input
-                      id="transaction-amount"
-                      name="amount"
-                      autoFocus
-                      inputMode="text"
-                      autoComplete="off"
-                      value={formattedAmount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      placeholder="0"
-                      className={`lf-amount-input max-w-md w-full text-center text-[2.8rem] md:text-[4rem] font-semibold tracking-[-0.05em] ${
-                        type === 'expense' ? 'text-rose-500' : 'text-emerald-500'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                <AmountCalculatorBarV40
-                  rawInput={amount}
-                  onRawInputChange={setAmount}
-                  onCommitNumeric={(val) => setAmount(String(val))}
-                  accentType={type}
-                />
-              </div>
+              <AppleAmountKeypadV45
+                rawInput={amount}
+                formattedAmount={formattedAmount}
+                onRawInputChange={setAmount}
+                onCommitNumeric={(val) => setAmount(String(val))}
+                accentType={type}
+              />
             </section>
 
             <section className="liquid-nav rounded-[2.3rem] p-6 md:p-8 space-y-7">
