@@ -199,7 +199,7 @@ function AppLayout({ children }) {
             <motion.div
               key={location.pathname}
               initial={pageInitial}
-              animate={{ opacity: 1, x: 0, y: 0 }}
+              animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
               transition={pageTransition}
             >
               {children}

@@ -775,6 +775,31 @@ export function shouldCommitSwipe({
   return null;
 }
 
+export function computeScrollRatio({ scrollY = 0, scrollHeight = 0, innerHeight = 0 } = {}) {
+  const maxScroll = Math.max(0, Number(scrollHeight || 0) - Number(innerHeight || 0));
+  if (!Number.isFinite(maxScroll) || maxScroll <= 24) return 0;
+
+  const safeY = Number.isFinite(Number(scrollY)) ? Number(scrollY) : 0;
+  const clampedY = Math.max(0, Math.min(maxScroll, safeY));
+  const ratio = clampedY / maxScroll;
+
+  if (ratio <= 0.02) return 0;
+  if (ratio >= 0.94) return 1;
+  return ratio;
+}
+
+export function computeTargetScrollTop({ ratio = 0, targetScrollHeight = 0, innerHeight = 0 } = {}) {
+  const maxScroll = Math.max(0, Number(targetScrollHeight || 0) - Number(innerHeight || 0));
+  if (!Number.isFinite(maxScroll) || maxScroll <= 0) return 0;
+
+  const safeRatio = Number.isFinite(Number(ratio)) ? Number(ratio) : 0;
+  const clampedRatio = Math.max(0, Math.min(1, safeRatio));
+
+  if (clampedRatio <= 0) return 0;
+  if (clampedRatio >= 1) return maxScroll;
+  return Math.max(0, Math.min(maxScroll, Math.round(clampedRatio * maxScroll)));
+}
+
 /* -------------------------------------------------------------------------- */
 /* Calendar Heatmap & No-Spend Streak Helpers (Feature #3)                    */
 /* -------------------------------------------------------------------------- */

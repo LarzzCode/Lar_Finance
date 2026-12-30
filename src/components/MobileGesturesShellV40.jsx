@@ -12,6 +12,8 @@ import toast from 'react-hot-toast';
 import {
   computeDampedPull,
   computeDampedSwipe,
+  computeScrollRatio,
+  computeTargetScrollTop,
   dispatchUiEvent,
   getAdjacentMobileTab,
   MOBILE_TAB_ROUTES,
@@ -122,6 +124,7 @@ export default function MobileGesturesShellV40({
   const swipeCommitRef = useRef(false);
   const refreshingRef = useRef(false);
   const committingSwipeRef = useRef(false);
+  const scrollSyncCleanupRef = useRef(null);
 
   const gestureRef = useRef({
     active: false,
@@ -214,7 +217,103 @@ export default function MobileGesturesShellV40({
       }, delayMs);
     };
 
+    const cancelScrollSync = () => {
+      if (typeof scrollSyncCleanupRef.current === 'function') {
+        scrollSyncCleanupRef.current();
+      }
+    };
+
+    const syncSwipeScrollPosition = (targetRatio) => {
+      cancelScrollSync();
+
+      if (targetRatio <= 0) {
+        let active = true;
+        let rafId = 0;
+        const cleanup = () => {
+          if (!active) return;
+          active = false;
+          if (rafId) window.cancelAnimationFrame(rafId);
+          if (scrollSyncCleanupRef.current === cleanup) {
+            scrollSyncCleanupRef.current = null;
+          }
+        };
+        scrollSyncCleanupRef.current = cleanup;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          if (!active) return;
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          cleanup();
+        });
+        return;
+      }
+
+      let active = true;
+      let raf1 = 0;
+      let raf2 = 0;
+      let resizeRaf = 0;
+      let timer = 0;
+      let observer = null;
+
+      const cleanup = () => {
+        if (!active) return;
+        active = false;
+        if (raf1) window.cancelAnimationFrame(raf1);
+        if (raf2) window.cancelAnimationFrame(raf2);
+        if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+        if (timer) window.clearTimeout(timer);
+        if (observer) observer.disconnect();
+        window.removeEventListener('touchstart', cleanup);
+        window.removeEventListener('wheel', cleanup);
+        if (scrollSyncCleanupRef.current === cleanup) {
+          scrollSyncCleanupRef.current = null;
+        }
+      };
+
+      const applyTargetScroll = () => {
+        if (!active) return;
+        const scrollHeight = Math.max(
+          document.documentElement?.scrollHeight || 0,
+          document.body?.scrollHeight || 0,
+        );
+        const targetTop = computeTargetScrollTop({
+          ratio: targetRatio,
+          targetScrollHeight: scrollHeight,
+          innerHeight: window.innerHeight,
+        });
+        if (Math.abs(window.scrollY - targetTop) > 2) {
+          window.scrollTo({ top: targetTop, behavior: 'auto' });
+        }
+      };
+
+      scrollSyncCleanupRef.current = cleanup;
+
+      raf1 = window.requestAnimationFrame(() => {
+        raf1 = 0;
+        raf2 = window.requestAnimationFrame(() => {
+          raf2 = 0;
+          applyTargetScroll();
+        });
+      });
+
+      if (typeof ResizeObserver === 'function' && contentRef.current) {
+        observer = new ResizeObserver(() => {
+          if (!active || resizeRaf) return;
+          resizeRaf = window.requestAnimationFrame(() => {
+            resizeRaf = 0;
+            applyTargetScroll();
+          });
+        });
+        observer.observe(contentRef.current);
+      }
+
+      window.addEventListener('touchstart', cleanup, { passive: true, once: true });
+      window.addEventListener('wheel', cleanup, { passive: true, once: true });
+      timer = window.setTimeout(cleanup, 1400);
+    };
+
     const onTouchStart = (event) => {
+      cancelScrollSync();
       if (!isMobileViewport() || refreshingRef.current || committingSwipeRef.current) return;
       if (event.touches.length !== 1) return;
 
@@ -410,6 +509,15 @@ export default function MobileGesturesShellV40({
         swipeCommitRef.current = false;
 
         if (!isCancel && targetTab) {
+          const sourceRatio = computeScrollRatio({
+            scrollY: window.scrollY,
+            scrollHeight: Math.max(
+              document.documentElement?.scrollHeight || 0,
+              document.body?.scrollHeight || 0,
+            ),
+            innerHeight: window.innerHeight,
+          });
+
           if (!prefersReducedMotion() && contentRef.current) {
             committingSwipeRef.current = true;
             const exitX = commitDir === 'next' ? -78 : 78;
@@ -424,7 +532,7 @@ export default function MobileGesturesShellV40({
                 onSwipeNavigateRef.current(commitDir);
               }
               navigateRef.current(targetTab.path);
-              window.scrollTo({ top: 0, behavior: 'auto' });
+              syncSwipeScrollPosition(sourceRatio);
               clearContentTransform();
             }, SWIPE_COMMIT_DURATION_MS);
           } else {
@@ -433,7 +541,7 @@ export default function MobileGesturesShellV40({
               onSwipeNavigateRef.current(commitDir);
             }
             navigateRef.current(targetTab.path);
-            window.scrollTo({ top: 0, behavior: 'auto' });
+            syncSwipeScrollPosition(sourceRatio);
           }
         } else {
           springReset(SWIPE_SNAP_TRANSITION, 290);
@@ -456,6 +564,7 @@ export default function MobileGesturesShellV40({
       el.removeEventListener('touchcancel', onTouchCancel);
       clearPendingRaf();
       clearTimers();
+      cancelScrollSync();
       committingSwipeRef.current = false;
       clearContentTransform();
     };

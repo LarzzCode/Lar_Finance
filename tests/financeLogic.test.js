@@ -53,6 +53,8 @@ import {
   computeCalendarHeatmapStats,
   computeDampedPull,
   computeDampedSwipe,
+  computeScrollRatio,
+  computeTargetScrollTop,
   computeWalletAllocations,
   DEFAULT_DASHBOARD_WIDGETS,
   evaluateAmountExpression,
@@ -994,6 +996,29 @@ describe('Mobile Tab-Swipe & Pull-to-Refresh Helpers', () => {
     assert.equal(shouldCommitSwipe({ dx: 38, durationMs: 75 }), 'prev');
     assert.equal(shouldCommitSwipe({ dx: -40, durationMs: 280 }), null);
     assert.equal(shouldCommitSwipe({ dx: 20, durationMs: 60 }), null);
+  });
+
+  it('preserves proportional vertical scroll position across tab swipes with top/bottom snapping', () => {
+    // Top snap
+    assert.equal(computeScrollRatio({ scrollY: 0, scrollHeight: 2200, innerHeight: 800 }), 0);
+    assert.equal(computeScrollRatio({ scrollY: 20, scrollHeight: 2200, innerHeight: 800 }), 0);
+    assert.equal(computeTargetScrollTop({ ratio: 0, targetScrollHeight: 3600, innerHeight: 800 }), 0);
+
+    // Bottom snap (>= 94% maps to 1) across taller and shorter destination pages
+    const bottomRatio = computeScrollRatio({ scrollY: 1350, scrollHeight: 2200, innerHeight: 800 });
+    assert.equal(bottomRatio, 1);
+    assert.equal(computeTargetScrollTop({ ratio: bottomRatio, targetScrollHeight: 3600, innerHeight: 800 }), 2800);
+    assert.equal(computeTargetScrollTop({ ratio: bottomRatio, targetScrollHeight: 1200, innerHeight: 800 }), 400);
+
+    // Mid-page proportional mapping
+    assert.equal(computeScrollRatio({ scrollY: 700, scrollHeight: 2200, innerHeight: 800 }), 0.5);
+    assert.equal(computeTargetScrollTop({ ratio: 0.5, targetScrollHeight: 3600, innerHeight: 800 }), 1400);
+
+    // Non-scrollable and invalid values return 0 safely
+    assert.equal(computeScrollRatio({ scrollY: 0, scrollHeight: 810, innerHeight: 800 }), 0);
+    assert.equal(computeTargetScrollTop({ ratio: 1, targetScrollHeight: 750, innerHeight: 800 }), 0);
+    assert.equal(computeScrollRatio({ scrollY: Number.NaN, scrollHeight: 2200, innerHeight: 800 }), 0);
+    assert.equal(computeTargetScrollTop({ ratio: Number.NaN, targetScrollHeight: 3600, innerHeight: 800 }), 0);
   });
 });
 
