@@ -63,7 +63,9 @@ export default function InputDataV36() {
   const pendingPresetRef = useRef(initialNavPreset);
   const queryWalletRef = useRef(searchParams.get('wallet') || '');
   const queryType = searchParams.get('type');
-  const queryScanRef = useRef(searchParams.get('scan') === '1');
+  const queryScan = searchParams.get('scan') === '1';
+  const lastTypeNavKeyRef = useRef(location.key);
+  const lastScanNavKeyRef = useRef('');
 
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
@@ -97,11 +99,22 @@ export default function InputDataV36() {
   const [dragActive, setDragActive] = useState(false);
 
   useEffect(() => {
-    if (queryScanRef.current) {
-      queryScanRef.current = false;
-      setLiveCameraOpen(true);
+    if (lastTypeNavKeyRef.current === location.key) return;
+    lastTypeNavKeyRef.current = location.key;
+    if (queryType === 'income' || queryType === 'expense') {
+      setType(queryType);
+      setSelectedCategory('');
+      setCategoryManual(false);
+      setMatchedRule(null);
     }
-  }, []);
+  }, [queryType, location.key]);
+
+  useEffect(() => {
+    if (!queryScan) return;
+    if (lastScanNavKeyRef.current === location.key) return;
+    lastScanNavKeyRef.current = location.key;
+    setLiveCameraOpen(true);
+  }, [queryScan, location.key]);
 
   const categories = useMemo(
     () => allCategories.filter((cat) => cat.type === type),

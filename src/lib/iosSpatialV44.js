@@ -116,20 +116,24 @@ export function notifySpatialSheetDrag(dragProgress = 0) {
 /* -------------------------------------------------------------------------- */
 
 export const RADIAL_FAB_ACTIONS = [
-  { id: 'income', label: 'Pemasukan', path: '/input?type=income', angleDeg: -152, tone: 'emerald' },
-  { id: 'scan', label: 'Scan Struk', path: '/input?scan=1', angleDeg: -112, tone: 'sky' },
-  { id: 'transfer', label: 'Transfer', path: '/transfer', angleDeg: -68, tone: 'amber' },
-  { id: 'inbox', label: 'Kotak Masuk', path: '/inbox', angleDeg: -28, tone: 'slate' },
+  { id: 'income', label: 'Pemasukan', shortLabel: 'Masuk', path: '/input?type=income', angleDeg: -152, tone: 'emerald' },
+  { id: 'scan', label: 'Scan Struk', shortLabel: 'Scan', path: '/input?scan=1', angleDeg: -112, tone: 'sky' },
+  { id: 'transfer', label: 'Transfer', shortLabel: 'Transfer', path: '/transfer', angleDeg: -68, tone: 'amber' },
+  { id: 'inbox', label: 'Kotak Masuk', shortLabel: 'Inbox', path: '/inbox', angleDeg: -28, tone: 'slate' },
 ];
 
-export function computeRadialFanPositions(actions = RADIAL_FAB_ACTIONS, radius = 92) {
+export function computeRadialFanPositions(actions = RADIAL_FAB_ACTIONS, radius = 92, direction = 'up') {
   const list = Array.isArray(actions) ? actions : [];
   const r = Number.isFinite(Number(radius)) && Number(radius) > 0 ? Number(radius) : 92;
+  const isDownward = direction === 'down';
 
   return list.map((action) => {
-    const rad = (Number(action.angleDeg || 0) * Math.PI) / 180;
+    const rawAngle = Number(action.angleDeg || 0);
+    const angleDeg = isDownward ? Math.abs(rawAngle) : rawAngle;
+    const rad = (angleDeg * Math.PI) / 180;
     return {
       ...action,
+      angleDeg,
       x: Math.round(Math.cos(rad) * r),
       y: Math.round(Math.sin(rad) * r),
     };
@@ -161,8 +165,11 @@ export function findHoveredRadialAction({
   }
   if (nearest) return nearest;
 
-  // Angular sector fallback so upward thumb sweeps snap smoothly even when extended past the arc.
-  if (safeDy < 16) {
+  const isDownward = positions.every((p) => Number(p.y) > 0);
+  const withinSectorHemisphere = isDownward ? safeDy > -16 : safeDy < 16;
+
+  // Angular sector fallback so thumb sweeps snap smoothly even when extended past the arc.
+  if (withinSectorHemisphere) {
     const pointerAngleDeg = (Math.atan2(safeDy, safeDx) * 180) / Math.PI;
     let bestAngleMatch = null;
     let bestAngleDiff = 22;

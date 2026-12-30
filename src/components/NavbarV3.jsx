@@ -172,9 +172,12 @@ export default function NavbarV3() {
             </kbd>
           </button>
 
-          <Link to="/input" className="liquid-primary inline-flex items-center gap-2 rounded-2xl text-white px-4 py-2.5 text-[13px] font-semibold transition-transform active:scale-[.98] shrink-0">
-            <CirclePlus size={16} strokeWidth={2} aria-hidden="true" /> Catat
-          </Link>
+          <RadialFabMenuV44
+            path="/input"
+            label="Catat"
+            active={isPathActive(location.pathname, '/input')}
+            variant="desktop"
+          />
 
           <button
             type="button"
@@ -237,6 +240,7 @@ export default function NavbarV3() {
                     active={active}
                     navCompact={navCompact}
                     navState={navState}
+                    variant="mobile"
                   />
                 );
               }

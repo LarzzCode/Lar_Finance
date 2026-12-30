@@ -1760,6 +1760,10 @@ describe('iOS Spatial Physics & Craft V4.4 (iosSpatialV44)', () => {
   });
 
   it('computes upper-semicircle Radial Spring Fan positions and magnetic hover detection', () => {
+    RADIAL_FAB_ACTIONS.forEach((action) => {
+      assert.ok(typeof action.shortLabel === 'string' && action.shortLabel.trim().length > 0, `expected shortLabel for ${action.id}`);
+    });
+
     const positions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 92);
     assert.equal(positions.length, 4);
     positions.forEach((pos) => {
@@ -1784,6 +1788,23 @@ describe('iOS Spatial Physics & Craft V4.4 (iosSpatialV44)', () => {
       positions,
     });
     assert.equal(sweptHit?.id, 'scan');
+
+    // Desktop top-bar variant fans downward with accurate hover and sector snapping
+    const downPositions = computeRadialFanPositions(RADIAL_FAB_ACTIONS, 104, 'down');
+    assert.equal(downPositions.length, 4);
+    downPositions.forEach((pos) => {
+      assert.ok(pos.y > 0, `expected lower semicircle y > 0 for ${pos.id}`);
+    });
+    for (const target of downPositions) {
+      const hit = findHoveredRadialAction({ dx: target.x, dy: target.y, positions: downPositions });
+      assert.equal(hit?.id, target.id);
+      const sweptDownHit = findHoveredRadialAction({
+        dx: target.x * 1.8,
+        dy: target.y * 1.8,
+        positions: downPositions,
+      });
+      assert.equal(sweptDownHit?.id, target.id);
+    }
   });
 
   it('aggregates 3D Cover Flow months chronologically with MoM delta and computes 3D perspective transforms', () => {
