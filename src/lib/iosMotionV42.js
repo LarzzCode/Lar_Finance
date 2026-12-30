@@ -57,11 +57,57 @@ export function computeWalletStackLayout(count = 0, activeIndex = 0, maxPeek = 4
   return items;
 }
 
+export const HAPTIC_PRESS_TIMING = {
+  holdDelayMs: 90,
+  triggerMs: 420,
+  popBeatMs: 45,
+  popResetMs: 280,
+  moveTolerancePx: 8,
+};
+
+export function shouldCancelLongPress({
+  dx = 0,
+  dy = 0,
+  tolerancePx = HAPTIC_PRESS_TIMING.moveTolerancePx,
+} = {}) {
+  const safeDx = Number.isFinite(Number(dx)) ? Math.abs(Number(dx)) : 0;
+  const safeDy = Number.isFinite(Number(dy)) ? Math.abs(Number(dy)) : 0;
+  const limit = Number.isFinite(Number(tolerancePx)) && Number(tolerancePx) > 0
+    ? Number(tolerancePx)
+    : HAPTIC_PRESS_TIMING.moveTolerancePx;
+  return safeDx > limit || safeDy > limit;
+}
+
+let iosHapticLabel = null;
+
+function ensureIosHapticLabel() {
+  if (typeof document === 'undefined' || !document.body) return null;
+  if (iosHapticLabel && iosHapticLabel.isConnected) return iosHapticLabel;
+
+  const label = document.createElement('label');
+  label.setAttribute('aria-hidden', 'true');
+  label.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;margin:0;padding:0;border:0;overflow:hidden;';
+
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.setAttribute('switch', '');
+  input.tabIndex = -1;
+  input.setAttribute('aria-hidden', 'true');
+  label.appendChild(input);
+
+  document.body.appendChild(label);
+  iosHapticLabel = label;
+  return label;
+}
+
 export function triggerLightHaptic(ms = 10) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(ms);
+      return;
     }
+    const label = ensureIosHapticLabel();
+    label?.click();
   } catch {
     // Ignore unsupported environments
   }

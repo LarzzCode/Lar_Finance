@@ -86,7 +86,10 @@ import {
 } from '../src/lib/merchantMemoryV42.js';
 import {
   computeWalletStackLayout,
+  HAPTIC_PRESS_TIMING,
+  shouldCancelLongPress,
   splitRollingNumberTokens,
+  triggerLightHaptic,
 } from '../src/lib/iosMotionV42.js';
 import {
   buildScrubberSvgGeometry,
@@ -1431,6 +1434,21 @@ describe('iOS Fluid Motion Helpers V4.2 (iosMotionV42)', () => {
     const six = computeWalletStackLayout(6, 0, 3);
     assert.equal(six.find((item) => item.index === 4).visible, false);
     assert.equal(six.find((item) => item.index === 4).opacity, 0);
+  });
+
+  it('validates Haptic Touch timing, movement tolerance, and safe haptic invocation', () => {
+    assert.ok(HAPTIC_PRESS_TIMING.holdDelayMs > 0);
+    assert.ok(HAPTIC_PRESS_TIMING.holdDelayMs < HAPTIC_PRESS_TIMING.triggerMs);
+    assert.ok(HAPTIC_PRESS_TIMING.popBeatMs > 0);
+    assert.ok(HAPTIC_PRESS_TIMING.popResetMs > HAPTIC_PRESS_TIMING.popBeatMs);
+
+    assert.equal(shouldCancelLongPress({ dx: 0, dy: 0 }), false);
+    assert.equal(shouldCancelLongPress({ dx: 8, dy: -8 }), false);
+    assert.equal(shouldCancelLongPress({ dx: 9, dy: 0 }), true);
+    assert.equal(shouldCancelLongPress({ dx: 0, dy: -9 }), true);
+    assert.equal(shouldCancelLongPress({ dx: Number.NaN, dy: Number.NaN }), false);
+
+    assert.doesNotThrow(() => triggerLightHaptic(14));
   });
 });
 

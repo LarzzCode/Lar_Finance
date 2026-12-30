@@ -17,6 +17,7 @@ import { loadWalletStyles, resolveWalletVisual } from '../lib/uiEnhancementsV40'
 import { computeWalletStackLayout, triggerLightHaptic } from '../lib/iosMotionV42';
 import AnimatedNumberV40 from './AnimatedNumberV40';
 import CategoryIcon from './CategoryIcon';
+import SwipeableTxRowV40 from './SwipeableTxRowV40';
 
 const MAX_PEEK = 4;
 const CARD_HEIGHT = 176;
@@ -159,7 +160,7 @@ export default function AppleWalletStackV42({
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
             onPointerCancel={() => { dragStartXRef.current = null; }}
-            className="relative select-none touch-pan-y"
+            className="lf-no-select relative select-none touch-pan-y"
             style={{ height: deckHeight, perspective: 1100 }}
           >
             {stackLayout.map((slot) => {
@@ -288,44 +289,43 @@ export default function AppleWalletStackV42({
                 const isIncome = tx.categories?.type === 'income';
                 const txTime = extractTransactionTime(tx.tags);
                 return (
-                  <button
+                  <SwipeableTxRowV40
                     key={tx.id}
-                    type="button"
-                    onClick={() => onOpenTxDetail?.(tx)}
-                    onContextMenu={(e) => {
-                      if (!onTxLongPress) return;
-                      e.preventDefault();
-                      onTxLongPress(tx);
-                    }}
-                    className="w-full py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-xl px-1.5 -mx-1.5 transition"
+                    onLongPress={onTxLongPress ? () => onTxLongPress(tx) : undefined}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <span
-                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                          isIncome
-                            ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
-                        }`}
-                      >
-                        <CategoryIcon
-                          name={tx.categories?.icon}
-                          fallback={isIncome ? ArrowUpRight : ArrowDownRight}
-                          size={14}
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold truncate text-slate-900 dark:text-slate-100">
-                          {tx.description || tx.categories?.name || 'Transaksi'}
-                        </p>
-                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                          {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
-                        </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTxDetail?.(tx)}
+                      className="w-full py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-xl px-1.5 transition"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                            isIncome
+                              ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
+                          }`}
+                        >
+                          <CategoryIcon
+                            name={tx.categories?.icon}
+                            fallback={isIncome ? ArrowUpRight : ArrowDownRight}
+                            size={14}
+                          />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold truncate text-slate-900 dark:text-slate-100">
+                            {tx.description || tx.categories?.name || 'Transaksi'}
+                          </p>
+                          <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <span className={`lf-money text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums ${isIncome ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-                      {isIncome ? '+' : '-'}{rupiah(tx.amount)}
-                    </span>
-                  </button>
+                      <span className={`lf-money text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums ${isIncome ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                        {isIncome ? '+' : '-'}{rupiah(tx.amount)}
+                      </span>
+                    </button>
+                  </SwipeableTxRowV40>
                 );
               })}
             </div>

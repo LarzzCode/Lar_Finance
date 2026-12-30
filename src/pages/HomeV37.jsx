@@ -68,6 +68,7 @@ import { DashboardSkeletonV40, GlassSkeletonBlock } from '../components/GlassSke
 import NativeModalDialog from '../components/NativeModalDialog';
 import QuickPresetsPanelV39 from '../components/QuickPresetsPanelV39';
 import DailyHabitCardV39 from '../components/DailyHabitCardV39';
+import SwipeableTxRowV40 from '../components/SwipeableTxRowV40';
 import TransactionDetailDialogV42 from '../components/TransactionDetailDialogV42';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 import TxContextMenuV42 from '../components/TxContextMenuV42';
@@ -659,60 +660,59 @@ export default function HomeV37() {
                   const hasReceipt = Boolean(extractReceiptRef(tx.tags));
                   const txTime = extractTransactionTime(tx.tags);
                   return (
-                    <div
+                    <SwipeableTxRowV40
                       key={tx.id}
-                      className="lf-tx-row py-3 flex items-center justify-between gap-2 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-2xl px-2 -mx-2 transition-colors"
+                      onLongPress={() => setContextTx(tx)}
+                      className="lf-tx-row"
                     >
-                      <button
-                        type="button"
-                        onClick={() => setDetailTx(tx)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          setContextTx(tx);
-                        }}
-                        className="flex items-center justify-between gap-3 text-left min-w-0 flex-1 py-0.5"
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <span
-                            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-                              income
-                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
-                            }`}
-                          >
-                            <CategoryIcon
-                              name={tx.categories?.icon}
-                              fallback={income ? ArrowUpRight : ArrowDownRight}
-                              size={16}
-                            />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold truncate text-slate-900 dark:text-slate-100">
-                              {tx.description || tx.categories?.name || 'Transaksi'}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-                              {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
-                            </p>
-                          </div>
-                        </div>
-                        <p className={`lf-money shrink-0 text-right text-sm sm:text-base font-semibold whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-                          {income ? '+' : '-'}{rupiah(tx.amount)}
-                        </p>
-                      </button>
-
-                      {hasReceipt && (
+                      <div className="py-3 flex items-center justify-between gap-2 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-2xl px-2 transition-colors">
                         <button
                           type="button"
-                          onClick={(e) => openReceiptViewer(e, tx)}
-                          aria-label={`Lihat foto struk ${tx.description || 'transaksi'}`}
-                          title="Lihat foto struk"
-                          className="shrink-0 min-h-[38px] px-2.5 py-1.5 rounded-xl liquid-nav-pill text-slate-700 dark:text-slate-200 text-[10px] font-semibold inline-flex items-center gap-1"
+                          onClick={() => setDetailTx(tx)}
+                          className="flex items-center justify-between gap-3 text-left min-w-0 flex-1 py-0.5"
                         >
-                          <ReceiptText size={13} aria-hidden="true" />
-                          <span className="hidden sm:inline">Struk</span>
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <span
+                              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                                income
+                                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
+                              }`}
+                            >
+                              <CategoryIcon
+                                name={tx.categories?.icon}
+                                fallback={income ? ArrowUpRight : ArrowDownRight}
+                                size={16}
+                              />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold truncate text-slate-900 dark:text-slate-100">
+                                {tx.description || tx.categories?.name || 'Transaksi'}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                                {tx.categories?.name || 'Lainnya'} · {tx.wallets?.name || 'Manual'} · {tx.transaction_date}{txTime ? ` · ${txTime}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <p className={`lf-money shrink-0 text-right text-sm sm:text-base font-semibold whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                            {income ? '+' : '-'}{rupiah(tx.amount)}
+                          </p>
                         </button>
-                      )}
-                    </div>
+
+                        {hasReceipt && (
+                          <button
+                            type="button"
+                            onClick={(e) => openReceiptViewer(e, tx)}
+                            aria-label={`Lihat foto struk ${tx.description || 'transaksi'}`}
+                            title="Lihat foto struk"
+                            className="shrink-0 min-h-[38px] px-2.5 py-1.5 rounded-xl liquid-nav-pill text-slate-700 dark:text-slate-200 text-[10px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <ReceiptText size={13} aria-hidden="true" />
+                            <span className="hidden sm:inline">Struk</span>
+                          </button>
+                        )}
+                      </div>
+                    </SwipeableTxRowV40>
                   );
                 })}
               </div>
