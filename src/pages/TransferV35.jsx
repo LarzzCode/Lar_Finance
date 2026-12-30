@@ -106,8 +106,8 @@ export default function TransferV35() {
         {loading ? <div className="liquid-nav rounded-[2.4rem] h-96 animate-pulse" /> : wallets.length < 2 ? (
           <div className="liquid-nav rounded-[2.3rem] p-10 text-center"><WalletCards size={28} className="mx-auto text-slate-300 mb-3" /><p className="font-semibold">Butuh minimal dua dompet</p><p className="text-sm text-slate-400 mt-2">Tambahkan satu dompet lagi sebelum melakukan transfer.</p><button onClick={() => navigate('/wallet')} className="mt-5 text-sm font-medium text-indigo-600 dark:text-indigo-300">Buka Dompet →</button></div>
         ) : (
-          <div className="grid lg:grid-cols-[1.15fr_.85fr] gap-6 items-start">
-            <form onSubmit={submit} className="liquid-nav rounded-[2.4rem] p-6 md:p-8 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-6 items-start">
+            <form onSubmit={submit} className="liquid-nav rounded-[2.4rem] p-6 md:p-8 space-y-6 min-w-0 w-full">
               <div className="grid sm:grid-cols-2 gap-4">
                 <label><span className="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">Dari dompet</span><select value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value, to: String(e.target.value) === String(form.to) ? '' : form.to })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none">{wallets.map((wallet) => <option key={wallet.id} value={wallet.id}>{wallet.name} · {rupiah(wallet.current_balance)}</option>)}</select></label>
                 <label><span className="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">Ke dompet</span><select value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} className="w-full mt-2 rounded-2xl px-4 py-4 font-medium outline-none"><option value="" disabled>Pilih tujuan</option>{wallets.filter((wallet) => String(wallet.id) !== String(form.from)).map((wallet) => <option key={wallet.id} value={wallet.id}>{wallet.name} · {rupiah(wallet.current_balance)}</option>)}</select></label>
@@ -115,7 +115,7 @@ export default function TransferV35() {
 
               <div className="text-center py-5">
                 <label htmlFor="transfer-amount" className="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400 block mb-2">Nominal transfer</label>
-                <div className="flex items-baseline justify-center gap-2"><span className="text-lg text-slate-300">Rp</span><input id="transfer-amount" autoFocus inputMode="numeric" value={formattedAmount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, '') })} placeholder="0" className="lf-amount-input max-w-sm w-full text-center text-[2.7rem] md:text-[3.6rem] font-semibold tracking-[-0.05em] text-indigo-600 dark:text-indigo-300" /></div>
+                <div className="flex items-baseline justify-center gap-2"><span className="text-lg text-slate-300">Rp</span><input id="transfer-amount" size={1} autoFocus inputMode="numeric" value={formattedAmount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, '') })} placeholder="0" className="lf-amount-input max-w-sm w-full min-w-0 text-center text-[2.7rem] md:text-[3.6rem] font-semibold tracking-[-0.05em] text-indigo-600 dark:text-indigo-300" /></div>
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
@@ -126,7 +126,7 @@ export default function TransferV35() {
               <button disabled={!valid || saving} className="liquid-primary w-full rounded-2xl py-4 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"><ArrowRightLeft size={16} /> {saving ? 'Memindahkan…' : 'Konfirmasi transfer'}</button>
             </form>
 
-            <aside className="space-y-4 lg:sticky lg:top-28">
+            <aside className="space-y-4 lg:sticky lg:top-28 min-w-0 w-full">
               <div className="liquid-nav rounded-[2rem] p-5 md:p-6"><p className="text-[10px] uppercase tracking-[0.14em] font-medium text-slate-400">Preview</p><div className="mt-5 space-y-4"><div><p className="text-xs text-slate-400">{source?.name || 'Dompet asal'}</p><p className={`text-xl font-semibold mt-1 ${afterSource < 0 ? 'text-rose-500' : ''}`}>{rupiah(afterSource)}</p></div><div className="flex justify-center"><ArrowRightLeft size={18} className="text-indigo-500" /></div><div><p className="text-xs text-slate-400">{target?.name || 'Dompet tujuan'}</p><p className="text-xl font-semibold mt-1">{rupiah(afterTarget)}</p></div></div></div>
               <div className="liquid-nav rounded-[1.8rem] p-5 flex gap-3"><CheckCircle2 size={18} className="text-emerald-500 shrink-0" /><p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">Transfer tidak akan muncul sebagai income/expense di Laporan. Hanya saldo kedua dompet yang berubah.</p></div>
             </aside>

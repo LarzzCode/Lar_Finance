@@ -37,6 +37,7 @@ import {
 import { suggestSmartCategory } from '../lib/receiptScannerV38';
 import { triggerAutoSheetsSync } from '../lib/googleSheetsSyncV38';
 import { confirmDialog } from '../lib/confirmDialogV40';
+import { computeAmountDisplayScale } from '../lib/iosCraftAndShieldV45';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import CategoryIcon from './CategoryIcon';
 import LiveCameraModal from './LiveCameraModal';
@@ -247,6 +248,7 @@ export default function TransactionEditDialogV38({
 
   const numericAmount = Number(amount || 0);
   const formattedAmount = amount ? new Intl.NumberFormat('id-ID').format(numericAmount) : '';
+  const editDisplayFontSize = computeAmountDisplayScale(formattedAmount || '0');
   const splitSum = splits.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const splitDifference = numericAmount - splitSum;
 
@@ -767,7 +769,10 @@ export default function TransactionEditDialogV38({
                       ? 'Nominal Pengeluaran'
                       : 'Nominal Pemasukan'}
                 </label>
-                <div className="inline-flex items-center justify-center gap-2 max-w-full">
+                <div
+                  onClick={() => amountInputRef.current?.focus?.()}
+                  className="flex w-full max-w-full min-w-0 items-center justify-center gap-2 px-2 overflow-hidden"
+                >
                   <span
                     aria-hidden="true"
                     className={`w-7 h-7 rounded-full text-base font-bold inline-flex items-center justify-center shrink-0 ${
@@ -781,24 +786,35 @@ export default function TransactionEditDialogV38({
                   <span className="text-base sm:text-lg font-semibold text-slate-500 dark:text-slate-400 shrink-0">
                     Rp
                   </span>
-                  <input
-                    ref={amountInputRef}
-                    id={`${uid}-amount`}
-                    name="amount"
-                    inputMode="numeric"
-                    aria-invalid={(formError && numericAmount <= 0) || undefined}
-                    value={formattedAmount}
-                    onChange={(event) => {
-                      setAmount(event.target.value.replace(/\D/g, ''));
-                      if (formError) setFormError('');
-                    }}
-                    placeholder="0"
-                    className={`lf-amount-input max-w-sm flex-1 min-w-0 text-center text-[2.25rem] sm:text-[2.9rem] font-semibold tracking-[-0.04em] ${
-                      type === 'expense'
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-emerald-700 dark:text-emerald-400'
-                    }`}
-                  />
+                  <div className="relative inline-flex items-center justify-center min-w-[2.2rem] max-w-[calc(100%-5.25rem)] overflow-hidden">
+                    <span
+                      aria-hidden="true"
+                      style={{ fontSize: editDisplayFontSize }}
+                      className="invisible whitespace-pre px-1.5 font-semibold tracking-[-0.04em] leading-[1.15] tabular-nums pointer-events-none select-none truncate max-w-full"
+                    >
+                      {formattedAmount || '0'}
+                    </span>
+                    <input
+                      ref={amountInputRef}
+                      id={`${uid}-amount`}
+                      name="amount"
+                      size={1}
+                      inputMode="numeric"
+                      aria-invalid={(formError && numericAmount <= 0) || undefined}
+                      value={formattedAmount}
+                      onChange={(event) => {
+                        setAmount(event.target.value.replace(/\D/g, ''));
+                        if (formError) setFormError('');
+                      }}
+                      placeholder="0"
+                      style={{ fontSize: editDisplayFontSize }}
+                      className={`lf-amount-input absolute inset-0 w-full h-full min-w-0 text-center font-semibold tracking-[-0.04em] leading-[1.15] tabular-nums bg-transparent outline-none transition-[font-size] duration-150 ${
+                        type === 'expense'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    />
+                  </div>
                 </div>
 
                 {selectedWalletData && numericAmount > 0 && estimatedAfterEdit != null && (

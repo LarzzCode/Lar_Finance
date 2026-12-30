@@ -289,18 +289,18 @@ export default function QuickPresetsPanelV39({
                 return (
                   <div
                     key={preset.id}
-                    className="inline-flex items-center rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[.04] overflow-hidden"
+                    className="inline-flex max-w-full items-center rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[.04] overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() => onApplyToForm?.(preset)}
-                      className="min-h-[44px] px-3 py-2 text-left inline-flex items-center gap-2 hover:bg-white dark:hover:bg-white/[.08] transition"
+                      className="min-h-[44px] min-w-0 px-3 py-2 text-left inline-flex items-center gap-2 hover:bg-white dark:hover:bg-white/[.08] transition"
                     >
-                      <CategoryIcon name={cat?.icon} size={15} className={income ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-600 dark:text-indigo-300'} />
-                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      <CategoryIcon name={cat?.icon} size={15} className={`shrink-0 ${income ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-600 dark:text-indigo-300'}`} />
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
                         {preset.label}
                       </span>
-                      <span className={`lf-money text-xs font-semibold tabular-nums ${income ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>
+                      <span className={`lf-money shrink-0 text-xs font-semibold tabular-nums ${income ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>
                         {rupiah(preset.amount)}
                       </span>
                     </button>

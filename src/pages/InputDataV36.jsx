@@ -697,7 +697,7 @@ export default function InputDataV36() {
   };
 
   return (
-    <main className="min-h-screen pb-32 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
+    <main className="min-h-screen overflow-x-clip pb-32 md:pb-16 pt-8 md:pt-32 text-slate-900 dark:text-slate-100">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <header className="mb-7 md:mb-9 max-w-3xl">
           <button
@@ -713,8 +713,8 @@ export default function InputDataV36() {
           </p>
         </header>
 
-        <div className="grid lg:grid-cols-[1.3fr_.7fr] gap-6 lg:gap-8 items-start">
-          <form onSubmit={submit} className="space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)] gap-6 lg:gap-8 items-start">
+          <form onSubmit={submit} className="space-y-5 min-w-0 w-full">
             <QuickPresetsPanelV39
               variant="input"
               user={user}
@@ -1221,7 +1221,7 @@ export default function InputDataV36() {
             </section>
           </form>
 
-          <aside className="lg:sticky lg:top-28 space-y-4">
+          <aside className="lg:sticky lg:top-28 space-y-4 min-w-0 w-full">
             <section className="liquid-nav rounded-[2.2rem] p-6 md:p-7">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Preview transaksi</p>

@@ -185,7 +185,7 @@ export default function AppleAmountKeypadV45({
   ];
 
   return (
-    <div className="pt-5 pb-2 space-y-4">
+    <div className="pt-5 pb-2 space-y-4 w-full min-w-0">
       {/* Apple Cash style auto-scaling amount display with swipe-to-backspace */}
       <div
         onTouchStart={handleDisplayTouchStart}
@@ -210,11 +210,14 @@ export default function AppleAmountKeypadV45({
         <motion.div
           animate={{ x: swipeNudge, scale: digitTick > 0 ? [1.028, 1] : 1 }}
           transition={{ type: 'spring', stiffness: 520, damping: 32 }}
-          className="inline-flex items-center justify-center gap-2 px-2 max-w-full overflow-hidden"
+          onClick={() => {
+            if (!keypadOpen || useNativeKeyboard) inputRef.current?.focus?.();
+          }}
+          className="flex w-full max-w-full min-w-0 items-center justify-center gap-2 px-2 overflow-hidden"
         >
           <span
             aria-hidden="true"
-            className={`w-8 h-8 rounded-full text-lg font-bold inline-flex items-center justify-center shrink-0 ${
+            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full text-lg font-bold inline-flex items-center justify-center shrink-0 ${
               accentType === 'expense'
                 ? 'bg-rose-500/14 text-rose-600 dark:text-rose-300'
                 : 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
@@ -231,25 +234,35 @@ export default function AppleAmountKeypadV45({
           >
             Rp
           </span>
-          <input
-            ref={inputRef}
-            id="transaction-amount"
-            name="amount"
-            inputMode={keypadOpen && !useNativeKeyboard ? 'none' : 'text'}
-            autoComplete="off"
-            value={formattedAmount}
-            onChange={(e) => {
-              onRawInputChange(e.target.value);
-              triggerDisplayBounce();
-            }}
-            placeholder="0"
-            style={{ fontSize: displayFontSize }}
-            className={`lf-amount-input max-w-full flex-1 min-w-0 text-center font-semibold tracking-[-0.05em] leading-none tabular-nums bg-transparent outline-none transition-[font-size] duration-150 ${
-              accentType === 'expense'
-                ? 'text-rose-600 dark:text-rose-400 placeholder:text-rose-400/45'
-                : 'text-emerald-700 dark:text-emerald-400 placeholder:text-emerald-500/45'
-            }`}
-          />
+          <div className="relative inline-flex items-center justify-center min-w-[2.2rem] max-w-[calc(100%-5.5rem)] overflow-hidden">
+            <span
+              aria-hidden="true"
+              style={{ fontSize: displayFontSize }}
+              className="invisible whitespace-pre px-1.5 font-semibold tracking-[-0.05em] leading-[1.15] tabular-nums pointer-events-none select-none truncate max-w-full"
+            >
+              {formattedAmount || '0'}
+            </span>
+            <input
+              ref={inputRef}
+              id="transaction-amount"
+              name="amount"
+              size={1}
+              inputMode={keypadOpen && !useNativeKeyboard ? 'none' : 'text'}
+              autoComplete="off"
+              value={formattedAmount}
+              onChange={(e) => {
+                onRawInputChange(e.target.value);
+                triggerDisplayBounce();
+              }}
+              placeholder="0"
+              style={{ fontSize: displayFontSize }}
+              className={`lf-amount-input absolute inset-0 w-full h-full min-w-0 text-center font-semibold tracking-[-0.05em] leading-[1.15] tabular-nums bg-transparent outline-none transition-[font-size] duration-150 ${
+                accentType === 'expense'
+                  ? 'text-rose-600 dark:text-rose-400 placeholder:text-rose-400/45'
+                  : 'text-emerald-700 dark:text-emerald-400 placeholder:text-emerald-500/45'
+              }`}
+            />
+          </div>
         </motion.div>
 
         <div className="mt-2 min-h-[20px] flex items-center justify-center gap-2">
@@ -341,7 +354,7 @@ export default function AppleAmountKeypadV45({
             className="overflow-hidden"
           >
             <div
-              className="lf-no-select max-w-sm mx-auto pt-1 grid grid-cols-4 gap-2"
+              className="lf-no-select w-full max-w-sm mx-auto pt-1 grid grid-cols-4 gap-2"
               role="group"
               aria-label="Keypad nominal kaca"
             >
