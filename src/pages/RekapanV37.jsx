@@ -54,7 +54,6 @@ import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { showDynamicIsland } from '../lib/iosMotionV42';
 import { getTabCache, setTabCache } from '../lib/tabViewCacheV43';
-import { buildTimelineScrubBuckets } from '../lib/iosCraftAndShieldV45';
 import AnimatedNumberV40 from '../components/AnimatedNumberV40';
 import CashflowSankeyV41 from '../components/CashflowSankeyV41';
 import CategoryIcon from '../components/CategoryIcon';
@@ -63,7 +62,6 @@ import { ReportListSkeletonV40 } from '../components/GlassSkeletonV40';
 import InteractiveDonutChartV41 from '../components/InteractiveDonutChartV41';
 import NativeModalDialog from '../components/NativeModalDialog';
 import SwipeableTxRowV40 from '../components/SwipeableTxRowV40';
-import TimelineScrubRailV45 from '../components/TimelineScrubRailV45';
 import TransactionDetailDialogV42 from '../components/TransactionDetailDialogV42';
 import TransactionEditDialogV38 from '../components/TransactionEditDialogV38';
 import TxContextMenuV42 from '../components/TxContextMenuV42';
@@ -563,66 +561,6 @@ export default function RekapanV37() {
       .map((group) => ({ ...group, net: group.income - group.expense }))
       .sort((a, b) => b.key.localeCompare(a.key));
   }, [paginatedTransactions, timeframe]);
-
-  const scrubBuckets = useMemo(
-    () => buildTimelineScrubBuckets(filtered, pageSize, timeframe),
-    [filtered, pageSize, timeframe],
-  );
-  const [activeVisibleGroupKey, setActiveVisibleGroupKey] = useState('');
-  const pendingScrollGroupKeyRef = useRef('');
-
-  useEffect(() => {
-    const pendingKey = pendingScrollGroupKeyRef.current;
-    if (!pendingKey) return undefined;
-    const existsOnPage = paginatedGroups.some((g) => g.key === pendingKey);
-    if (!existsOnPage) return undefined;
-
-    pendingScrollGroupKeyRef.current = '';
-    const raf = window.requestAnimationFrame(() => {
-      const target = document.querySelector(`[data-group-key="${CSS.escape ? CSS.escape(pendingKey) : pendingKey}"]`);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        setActiveVisibleGroupKey(pendingKey);
-      }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [page, paginatedGroups]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !paginatedGroups.length) return undefined;
-    const onScroll = () => {
-      const nodes = document.querySelectorAll('[data-group-key]');
-      if (!nodes.length) return;
-      const offsetThreshold = window.innerWidth >= 768 ? 175 : 108;
-      let currentKey = nodes[0].getAttribute('data-group-key') || '';
-      for (const node of nodes) {
-        const rect = node.getBoundingClientRect();
-        if (rect.top <= offsetThreshold) {
-          currentKey = node.getAttribute('data-group-key') || currentKey;
-        } else {
-          break;
-        }
-      }
-      if (currentKey) setActiveVisibleGroupKey(currentKey);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [paginatedGroups]);
-
-  const handleScrubBucket = (bucket) => {
-    if (!bucket) return;
-    setActiveVisibleGroupKey(bucket.key);
-    if (bucket.page !== page) {
-      pendingScrollGroupKeyRef.current = bucket.key;
-      setPage(bucket.page);
-      return;
-    }
-    const target = document.querySelector(`[data-group-key="${CSS.escape ? CSS.escape(bucket.key) : bucket.key}"]`);
-    if (target) {
-      target.scrollIntoView({ behavior: 'auto', block: 'start' });
-    }
-  };
 
   const paginationPages = useMemo(() => {
     if (totalPages <= 5) {
@@ -1437,17 +1375,13 @@ export default function RekapanV37() {
           ) : (
             <div className="space-y-5">
               {paginatedGroups.map((group) => (
-                <article
-                  key={group.key}
-                  data-group-key={group.key}
-                  className="scroll-mt-28 md:scroll-mt-40 rounded-[1.9rem] border border-white/65 dark:border-white/10 bg-white/32 dark:bg-white/[.025] overflow-x-clip"
-                >
-                  <div className="sticky top-[4.75rem] md:top-[9.5rem] z-20 rounded-t-[1.85rem] px-4 md:px-5 py-3.5 md:py-4 backdrop-blur-xl bg-white/88 dark:bg-[#0d1424]/90 border-b border-slate-200/60 dark:border-white/10 shadow-[0_6px_18px_rgba(15,23,42,0.06)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <article key={group.key} className="rounded-[1.9rem] border border-white/65 dark:border-white/10 bg-white/32 dark:bg-white/[.025] overflow-hidden">
+                  <div className="px-4 md:px-5 py-4 md:py-5 bg-white/34 dark:bg-white/[.03] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                     <div>
                       <p className="text-sm font-semibold capitalize">{group.label}</p>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">{group.items.length} transaksi di halaman ini</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">{group.items.length} transaksi di halaman ini</p>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 sm:gap-6 py-0.5">
+                    <div className="grid grid-cols-3 gap-2 sm:gap-6 py-1">
                       <div className="min-w-0">
                         <p className="text-[9px] uppercase tracking-wide text-slate-400">Pemasukan</p>
                         <p className="text-xs sm:text-sm font-semibold text-emerald-600 dark:text-emerald-300 mt-0.5 whitespace-nowrap truncate tabular-nums">+{rupiah(group.income)}</p>
@@ -1697,12 +1631,6 @@ export default function RekapanV37() {
           />
         )}
       </NativeModalDialog>
-      <TimelineScrubRailV45
-        buckets={scrubBuckets}
-        activeKey={activeVisibleGroupKey || paginatedGroups[0]?.key || ''}
-        visible={!loading && scrubBuckets.length >= 2}
-        onScrubBucket={handleScrubBucket}
-      />
     </main>
   );
 }

@@ -1,24 +1,13 @@
 // Pure helpers for Lar Finance V4.5:
 // #1 Apple Pay Frosted Glass Keypad + Swipe-to-Backspace
-// #3 iOS Photos Magnetic Scrub Rail + Sticky Date Groups
 // #4 Dynamic Island 2.0 Live Activity Summary
 // #5 Zero-Touch Auto-Shield (Double-Entry Guard & Refund/Cashback Matcher)
 
-import { differenceInCalendarDays, format, getDate, parseISO, startOfWeek } from 'date-fns';
+import { differenceInCalendarDays, format, getDate, parseISO } from 'date-fns';
 import { parseUtcTimestampMs } from './financeDataV35.js';
 import { evaluateAmountExpression } from './uiEnhancementsV40.js';
 import { calculateGlobalSafeToSpend } from './goalsAndBurnRateV43.js';
 import { isBillPaidInMonth } from './forecastingV33.js';
-
-const ID_MONTHS_SHORT = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-];
-
-const ID_MONTHS_FULL = [
-  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
-];
 
 const MAX_KEYPAD_LENGTH = 20;
 const OPERATOR_RE = /[+\-*×/÷−]$/;
@@ -81,94 +70,6 @@ export function shouldTriggerSwipeBackspace({ dx = 0, dy = 0, thresholdPx = 38 }
 }
 
 /* -------------------------------------------------------------------------- */
-/* Feature #3: iOS Photos Magnetic Scrub Rail                                 */
-/* -------------------------------------------------------------------------- */
-
-function getIndonesianGroupLabels(dateStr, timeframe = 'day') {
-  try {
-    const d = parseISO(String(dateStr || ''));
-    if (Number.isNaN(d.getTime())) {
-      return { key: String(dateStr || 'unknown'), shortLabel: 'Lain', fullLabel: 'Tanpa tanggal' };
-    }
-    if (timeframe === 'month') {
-      const mIdx = d.getMonth();
-      const y = d.getFullYear();
-      return {
-        key: `${y}-${String(mIdx + 1).padStart(2, '0')}`,
-        shortLabel: `${ID_MONTHS_SHORT[mIdx]} '${String(y).slice(2)}`,
-        fullLabel: `${ID_MONTHS_FULL[mIdx]} ${y}`,
-      };
-    }
-    if (timeframe === 'week') {
-      const start = startOfWeek(d, { weekStartsOn: 1 });
-      const mIdx = start.getMonth();
-      const dayNum = start.getDate();
-      const y = start.getFullYear();
-      return {
-        key: format(start, 'yyyy-MM-dd'),
-        shortLabel: `Mgg ${dayNum} ${ID_MONTHS_SHORT[mIdx]}`,
-        fullLabel: `Minggu ${dayNum} ${ID_MONTHS_SHORT[mIdx]} ${y}`,
-      };
-    }
-    const mIdx = d.getMonth();
-    const dayNum = d.getDate();
-    const y = d.getFullYear();
-    return {
-      key: format(d, 'yyyy-MM-dd'),
-      shortLabel: `${dayNum} ${ID_MONTHS_SHORT[mIdx]}`,
-      fullLabel: `${dayNum} ${ID_MONTHS_FULL[mIdx]} ${y}`,
-    };
-  } catch {
-    return { key: String(dateStr || 'unknown'), shortLabel: 'Lain', fullLabel: 'Tanpa tanggal' };
-  }
-}
-
-export function buildTimelineScrubBuckets(filteredTransactions = [], pageSize = 20, timeframe = 'day') {
-  const list = Array.isArray(filteredTransactions) ? filteredTransactions : [];
-  if (list.length === 0) return [];
-  const safePageSize = Math.max(1, Math.floor(Number(pageSize) || 20));
-  const map = new Map();
-
-  list.forEach((tx, index) => {
-    const { key, shortLabel, fullLabel } = getIndonesianGroupLabels(tx?.transaction_date, timeframe);
-    const page = Math.floor(index / safePageSize) + 1;
-    let bucket = map.get(key);
-    if (!bucket) {
-      bucket = {
-        key,
-        shortLabel,
-        fullLabel,
-        page,
-        count: 0,
-        income: 0,
-        expense: 0,
-        net: 0,
-      };
-      map.set(key, bucket);
-    }
-    const amt = Number(tx?.amount || 0);
-    bucket.count += 1;
-    if (tx?.categories?.type === 'income' || tx?.type === 'income') {
-      bucket.income += amt;
-    } else {
-      bucket.expense += amt;
-    }
-    bucket.net = bucket.income - bucket.expense;
-  });
-
-  return Array.from(map.values());
-}
-
-export function computeScrubBucketIndex(ratio, totalBuckets) {
-  const count = Math.floor(Number(totalBuckets) || 0);
-  if (count <= 0) return -1;
-  if (count === 1) return 0;
-  const r = Number.isFinite(Number(ratio)) ? Number(ratio) : 0;
-  const clamped = Math.max(0, Math.min(1, r));
-  return Math.min(count - 1, Math.round(clamped * (count - 1)));
-}
-
-/* -------------------------------------------------------------------------- */
 /* Feature #4: Dynamic Island 2.0 Interactive Live Activity Capsule           */
 /* -------------------------------------------------------------------------- */
 
@@ -193,21 +94,39 @@ export function buildLiveActivitySummary({
   let todayIncome = 0;
   let todayExpense = 0;
   let todayTxCount = 0;
+  let monthIncome = 0;
+  let monthExpense = 0;
+  let monthTxCount = 0;
   for (const tx of monthTx) {
-    if (String(tx?.transaction_date || '').slice(0, 10) !== todayIso) continue;
     const amt = Math.max(0, Number(tx?.amount || 0));
+    const isIncome = tx?.categories?.type === 'income' || tx?.type === 'income';
+    monthTxCount += 1;
+    if (isIncome) {
+      monthIncome += amt;
+    } else {
+      monthExpense += amt;
+    }
+    if (String(tx?.transaction_date || '').slice(0, 10) !== todayIso) continue;
     todayTxCount += 1;
-    if (tx?.categories?.type === 'income' || tx?.type === 'income') {
+    if (isIncome) {
       todayIncome += amt;
     } else {
       todayExpense += amt;
     }
   }
   const todayNet = todayIncome - todayExpense;
+  const monthNet = monthIncome - monthExpense;
 
   const pendingInboxCount = safeInbox.length;
   const safe = calculateGlobalSafeToSpend({ budgets: safeBudgets, transactions: monthTx, now });
   const todayDay = getDate(now);
+
+  const budgetTotalMonth = safe.totalBudget;
+  const budgetSpentMonth = safe.totalSpent;
+  const budgetOverAmount = Math.max(0, safe.totalSpent - safe.totalBudget);
+  const budgetMonthPct = safe.totalBudget > 0 ? Math.round((safe.totalSpent / safe.totalBudget) * 100) : 0;
+  const isMonthlyOverBudget = safe.totalBudget > 0 && safe.totalSpent > safe.totalBudget;
+  const topBudgetName = safe.topRiskBudget?.budget?.categories?.name || '';
 
   const upcomingBills = safeSubs
     .filter((sub) => {
@@ -217,28 +136,33 @@ export function buildLiveActivitySummary({
     })
     .sort((a, b) => Number(a?.due_date || 99) - Number(b?.due_date || 99));
 
-  const pacingPct = safe.totalBudget > 0 && safe.safePerDay > 0
-    ? Math.min(100, Math.round((safe.spentToday / safe.safePerDay) * 100))
-    : 0;
+  const pacingPct = isMonthlyOverBudget
+    ? 100
+    : safe.totalBudget > 0 && safe.safePerDay > 0
+      ? Math.min(100, Math.round((safe.spentToday / safe.safePerDay) * 100))
+      : 0;
 
   let status = 'calm';
-  let compactLabel = 'Jatah aman';
+  let compactLabel = 'Hari ini aman';
   if (pendingInboxCount > 0) {
     status = 'inbox';
-    compactLabel = `${pendingInboxCount} antrean bank`;
+    compactLabel = `${pendingInboxCount} antrean`;
+  } else if (isMonthlyOverBudget) {
+    status = 'over';
+    compactLabel = `Budget ${budgetMonthPct}%`;
   } else if (safe.totalBudget > 0 && safe.safeTodayRemaining < 0) {
     status = 'over';
     compactLabel = 'Melewati jatah';
-  } else if (safe.totalBudget > 0 && pacingPct >= 80) {
+  } else if (safe.totalBudget > 0 && (pacingPct >= 80 || budgetMonthPct >= 90)) {
     status = 'tight';
-    compactLabel = `${pacingPct}% jatah hari ini`;
+    compactLabel = `${Math.max(pacingPct, budgetMonthPct)}% budget`;
   } else if (upcomingBills.length > 0) {
     status = 'bill';
     const nextDiff = Math.max(0, Number(upcomingBills[0].due_date) - todayDay);
     compactLabel = nextDiff === 0 ? 'Tagihan hari ini' : `Tagihan H-${nextDiff}`;
   } else if (safe.totalBudget > 0) {
     status = 'calm';
-    compactLabel = safe.spentToday > 0 ? `${pacingPct}% jatah hari ini` : 'Jatah hari ini aman';
+    compactLabel = safe.spentToday > 0 ? `${pacingPct}% jatah` : 'Budget aman';
   }
 
   return {
@@ -250,6 +174,16 @@ export function buildLiveActivitySummary({
     todayExpense,
     todayNet,
     todayTxCount,
+    monthIncome,
+    monthExpense,
+    monthNet,
+    monthTxCount,
+    budgetTotalMonth,
+    budgetSpentMonth,
+    budgetOverAmount,
+    budgetMonthPct,
+    isMonthlyOverBudget,
+    topBudgetName,
     totalBudget: safe.totalBudget,
     spentToday: safe.spentToday,
     safePerDay: safe.safePerDay,

@@ -134,9 +134,7 @@ import {
   applyKeypadInput,
   buildLiveActivitySummary,
   buildRefundLinkedTags,
-  buildTimelineScrubBuckets,
   computeAmountDisplayScale,
-  computeScrubBucketIndex,
   findDuplicateTransactionCandidate,
   findRefundMatchCandidate,
   shouldTriggerSwipeBackspace,
@@ -1978,37 +1976,6 @@ describe('iOS Tactile Craft & Auto-Shield V4.5 (iosCraftAndShieldV45)', () => {
     assert.equal(shouldTriggerSwipeBackspace({ dx: -42, dy: 40 }), false);
   });
 
-  it('builds multi-page timeline scrub buckets for day, week, and month timeframes', () => {
-    const tx = [
-      { id: 1, transaction_date: '2026-12-30', amount: 15000, categories: { type: 'expense' } },
-      { id: 2, transaction_date: '2026-12-30', amount: 50000, categories: { type: 'income' } },
-      { id: 3, transaction_date: '2026-12-20', amount: 30000, categories: { type: 'expense' } },
-      { id: 4, transaction_date: '2026-11-28', amount: 100000, categories: { type: 'expense' } },
-    ];
-
-    const dayBuckets = buildTimelineScrubBuckets(tx, 2, 'day');
-    assert.equal(dayBuckets.length, 3);
-    assert.equal(dayBuckets[0].key, '2026-12-30');
-    assert.equal(dayBuckets[0].page, 1);
-    assert.equal(dayBuckets[0].count, 2);
-    assert.equal(dayBuckets[0].net, 35000);
-    assert.equal(dayBuckets[1].page, 2);
-    assert.equal(dayBuckets[2].page, 2);
-
-    const weekBuckets = buildTimelineScrubBuckets(tx, 2, 'week');
-    assert.ok(weekBuckets.length >= 2);
-
-    const monthBuckets = buildTimelineScrubBuckets(tx, 2, 'month');
-    assert.equal(monthBuckets.length, 2);
-    assert.equal(monthBuckets[0].key, '2026-12');
-    assert.equal(monthBuckets[1].key, '2026-11');
-
-    assert.equal(computeScrubBucketIndex(0, 5), 0);
-    assert.equal(computeScrubBucketIndex(1, 5), 4);
-    assert.equal(computeScrubBucketIndex(0.5, 5), 2);
-    assert.equal(computeScrubBucketIndex(0.5, 0), -1);
-  });
-
   it('computes Live Activity summary priority across inbox, over-budget, tight-pacing, bill, and calm states', () => {
     const now = new Date(2026, 11, 20, 12, 0, 0); // Dec 20, 2026 (12 days left incl. today)
 
@@ -2033,6 +2000,30 @@ describe('iOS Tactile Craft & Auto-Shield V4.5 (iosCraftAndShieldV45)', () => {
     });
     assert.equal(overState.status, 'over');
     assert.ok(overState.safeTodayRemaining < 0);
+
+    // Monthly over-budget with Rp0 spent on budgeted category today (exact Transport live DB reproduction)
+    const monthlyOverZeroTodayState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [{ amount: 350000, category_id: 75, categories: { name: 'Transport' } }],
+      transactions: [
+        { amount: 458000, category_id: 75, transaction_date: '2026-12-18', categories: { type: 'expense' } },
+        { amount: 22500, category_id: 66, transaction_date: '2026-12-20', categories: { type: 'expense' } },
+        { amount: 1000000, category_id: 77, transaction_date: '2026-12-05', categories: { type: 'income' } },
+      ],
+      subscriptions: [],
+      now,
+    });
+    assert.equal(monthlyOverZeroTodayState.status, 'over');
+    assert.equal(monthlyOverZeroTodayState.isMonthlyOverBudget, true);
+    assert.equal(monthlyOverZeroTodayState.budgetOverAmount, 108000);
+    assert.equal(monthlyOverZeroTodayState.budgetMonthPct, 131);
+    assert.equal(monthlyOverZeroTodayState.pacingPct, 100);
+    assert.equal(monthlyOverZeroTodayState.todayExpense, 22500);
+    assert.equal(monthlyOverZeroTodayState.monthIncome, 1000000);
+    assert.equal(monthlyOverZeroTodayState.monthExpense, 480500);
+    assert.equal(monthlyOverZeroTodayState.monthNet, 519500);
+    assert.equal(monthlyOverZeroTodayState.monthTxCount, 3);
+    assert.equal(monthlyOverZeroTodayState.topBudgetName, 'Transport');
 
     const tightState = buildLiveActivitySummary({
       inboxItems: [],
@@ -2083,6 +2074,10 @@ describe('iOS Tactile Craft & Auto-Shield V4.5 (iosCraftAndShieldV45)', () => {
     assert.equal(unbudgetedTodayState.todayIncome, 50000);
     assert.equal(unbudgetedTodayState.todayNet, 37500);
     assert.equal(unbudgetedTodayState.todayTxCount, 3);
+    assert.equal(unbudgetedTodayState.monthIncome, 50000);
+    assert.equal(unbudgetedTodayState.monthExpense, 32500);
+    assert.equal(unbudgetedTodayState.monthNet, 17500);
+    assert.equal(unbudgetedTodayState.monthTxCount, 4);
 
     const emptyState = buildLiveActivitySummary({
       inboxItems: [],

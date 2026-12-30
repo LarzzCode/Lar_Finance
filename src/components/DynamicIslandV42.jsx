@@ -6,14 +6,12 @@ import {
   Activity,
   AlertTriangle,
   ArrowDownLeft,
-  ArrowDownRight,
   ArrowRightLeft,
   ArrowUpRight,
   CalendarClock,
   CheckCircle2,
-  ChevronDown,
-  EyeOff,
   Inbox,
+  Minus,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -21,7 +19,8 @@ import {
   WalletCards,
   X,
 } from 'lucide-react';
-import { format, getDate, startOfMonth } from 'date-fns';
+import { endOfMonth, format, getDate, startOfMonth } from 'date-fns';
+import { id as idLocale } from 'date-fns/locale';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { usePrivacy } from '../context/PrivacyContext';
@@ -36,23 +35,23 @@ import { triggerLightHaptic } from '../lib/iosMotionV42';
 import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 
 const TONE_META = {
-  inbox: { icon: Inbox, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
-  auto: { icon: Sparkles, badge: 'bg-sky-500/20 text-sky-300', bar: 'bg-sky-400' },
-  income: { icon: ArrowDownLeft, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
-  expense: { icon: ArrowUpRight, badge: 'bg-rose-500/20 text-rose-300', bar: 'bg-rose-400' },
-  transfer: { icon: ArrowRightLeft, badge: 'bg-sky-500/20 text-sky-300', bar: 'bg-sky-400' },
-  trash: { icon: Trash2, badge: 'bg-amber-500/20 text-amber-300', bar: 'bg-amber-400' },
-  shield: { icon: ShieldAlert, badge: 'bg-amber-500/20 text-amber-300', bar: 'bg-amber-400' },
-  refund: { icon: RotateCcw, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
-  success: { icon: CheckCircle2, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
+  inbox: { icon: Inbox, badge: 'bg-emerald-500/18 text-emerald-300', bar: 'bg-emerald-400' },
+  auto: { icon: Sparkles, badge: 'bg-sky-500/18 text-sky-300', bar: 'bg-sky-400' },
+  income: { icon: ArrowDownLeft, badge: 'bg-emerald-500/18 text-emerald-300', bar: 'bg-emerald-400' },
+  expense: { icon: ArrowUpRight, badge: 'bg-rose-500/18 text-rose-300', bar: 'bg-rose-400' },
+  transfer: { icon: ArrowRightLeft, badge: 'bg-sky-500/18 text-sky-300', bar: 'bg-sky-400' },
+  trash: { icon: Trash2, badge: 'bg-amber-500/18 text-amber-300', bar: 'bg-amber-400' },
+  shield: { icon: ShieldAlert, badge: 'bg-amber-500/18 text-amber-300', bar: 'bg-amber-400' },
+  refund: { icon: RotateCcw, badge: 'bg-emerald-500/18 text-emerald-300', bar: 'bg-emerald-400' },
+  success: { icon: CheckCircle2, badge: 'bg-emerald-500/18 text-emerald-300', bar: 'bg-emerald-400' },
 };
 
 const ACTIVITY_STATUS_META = {
-  inbox: { icon: Inbox, color: 'text-emerald-300', badge: 'bg-emerald-500/20 text-emerald-200', bar: 'bg-emerald-400', label: 'Antrean' },
-  over: { icon: AlertTriangle, color: 'text-rose-300', badge: 'bg-rose-500/20 text-rose-200', bar: 'bg-rose-400', label: 'Over' },
-  tight: { icon: AlertTriangle, color: 'text-amber-300', badge: 'bg-amber-500/20 text-amber-200', bar: 'bg-amber-400', label: 'Ketat' },
-  bill: { icon: CalendarClock, color: 'text-sky-300', badge: 'bg-sky-500/20 text-sky-200', bar: 'bg-sky-400', label: 'Tagihan' },
-  calm: { icon: Activity, color: 'text-emerald-300', badge: 'bg-white/12 text-slate-200', bar: 'bg-emerald-400', label: 'Aman' },
+  inbox: { icon: Inbox, color: 'text-emerald-300', chip: 'bg-emerald-500/16 text-emerald-200', bar: 'bg-emerald-400', label: 'Antrean' },
+  over: { icon: AlertTriangle, color: 'text-rose-300', chip: 'bg-rose-500/18 text-rose-200', bar: 'bg-rose-400', label: 'Budget Over' },
+  tight: { icon: AlertTriangle, color: 'text-amber-300', chip: 'bg-amber-500/16 text-amber-200', bar: 'bg-amber-400', label: 'Ketat' },
+  bill: { icon: CalendarClock, color: 'text-sky-300', chip: 'bg-sky-500/16 text-sky-200', bar: 'bg-sky-400', label: 'Tagihan' },
+  calm: { icon: Activity, color: 'text-emerald-300', chip: 'bg-white/[0.08] text-slate-300', bar: 'bg-emerald-400', label: 'Aman' },
 };
 
 function readLiveActivityHidden() {
@@ -90,12 +89,14 @@ export default function DynamicIslandV42() {
   const [remainingMs, setRemainingMs] = useState(0);
   const [timerKey, setTimerKey] = useState(0);
   const timerRef = useRef(null);
+  const refreshTimerRef = useRef(null);
   const startedAtRef = useRef(0);
   const remainingMsRef = useRef(0);
 
   // Live Activity 2.0 state
   const [expanded, setExpanded] = useState(false);
   const [activityHidden, setActivityHidden] = useState(readLiveActivityHidden);
+  const [todayKey, setTodayKey] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [activityData, setActivityData] = useState({
     inboxItems: [],
     budgets: [],
@@ -111,10 +112,14 @@ export default function DynamicIslandV42() {
   const loadLiveActivity = useCallback(async () => {
     if (!userId) return;
     try {
-      const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
+      const now = new Date();
+      const monthStart = format(startOfMonth(now), 'yyyy-MM-dd');
+      const monthEnd = format(endOfMonth(now), 'yyyy-MM-dd');
+      setTodayKey(format(now, 'yyyy-MM-dd'));
+
       const [inboxRes, budgetRes, subRes, txRes] = await Promise.all([
         supabase.from('transaction_inbox').select('id').eq('user_id', userId),
-        supabase.from('budgets').select('id, amount, category_id').eq('user_id', userId),
+        supabase.from('budgets').select('id, amount, category_id, categories(name)').eq('user_id', userId),
         supabase.from('subscriptions').select('id, name, amount, due_date, category_id').eq('user_id', userId),
         fetchAllUserRows(() =>
           supabase
@@ -122,6 +127,7 @@ export default function DynamicIslandV42() {
             .select('id, amount, category_id, transaction_date, description, tags, categories(type)')
             .eq('user_id', userId)
             .gte('transaction_date', monthStart)
+            .lte('transaction_date', monthEnd)
         ),
       ]);
       setActivityData({
@@ -135,9 +141,44 @@ export default function DynamicIslandV42() {
     }
   }, [userId]);
 
+  const scheduleLiveRefresh = useCallback(() => {
+    if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      loadLiveActivity();
+    }, 250);
+  }, [loadLiveActivity]);
+
+  useEffect(() => () => {
+    if (refreshTimerRef.current) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     loadLiveActivity();
   }, [loadLiveActivity]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setTodayKey(format(new Date(), 'yyyy-MM-dd'));
+        loadLiveActivity();
+      }
+    };
+    const onFocus = () => {
+      setTodayKey(format(new Date(), 'yyyy-MM-dd'));
+      loadLiveActivity();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [userId, loadLiveActivity]);
 
   useEffect(() => {
     if (!expanded) return undefined;
@@ -210,7 +251,7 @@ export default function DynamicIslandV42() {
 
   useEffect(() => {
     const onIsland = (event) => present(event?.detail || {});
-    const onDataChange = () => loadLiveActivity();
+    const onDataChange = () => scheduleLiveRefresh();
     window.addEventListener(UI_EVENTS.DYNAMIC_ISLAND, onIsland);
     window.addEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, onDataChange);
     window.addEventListener(UI_EVENTS.INBOX_CHANGED, onDataChange);
@@ -219,7 +260,7 @@ export default function DynamicIslandV42() {
       window.removeEventListener(UI_EVENTS.TRANSACTIONS_CHANGED, onDataChange);
       window.removeEventListener(UI_EVENTS.INBOX_CHANGED, onDataChange);
     };
-  }, [present, loadLiveActivity]);
+  }, [present, scheduleLiveRefresh]);
 
   useEffect(() => {
     if (!userId) return undefined;
@@ -227,8 +268,10 @@ export default function DynamicIslandV42() {
       .channel(`dynamic-island-${userId}`)
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'transaction_inbox', filter: `user_id=eq.${userId}` },
+        { event: '*', schema: 'public', table: 'transaction_inbox', filter: `user_id=eq.${userId}` },
         async (payload) => {
+          scheduleLiveRefresh();
+          if (payload?.eventType !== 'INSERT') return;
           const row = payload?.new;
           if (!row?.id) return;
           dispatchUiEvent(UI_EVENTS.INBOX_CHANGED);
@@ -290,8 +333,10 @@ export default function DynamicIslandV42() {
       )
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'transactions', filter: `user_id=eq.${userId}` },
+        { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${userId}` },
         async (payload) => {
+          scheduleLiveRefresh();
+          if (payload?.eventType !== 'INSERT') return;
           const row = payload?.new;
           if (!row?.id) return;
           const isAutoApproved = Array.isArray(row.tags) && row.tags.includes('auto-approved');
@@ -330,12 +375,22 @@ export default function DynamicIslandV42() {
           });
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'budgets', filter: `user_id=eq.${userId}` },
+        () => scheduleLiveRefresh()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'subscriptions', filter: `user_id=eq.${userId}` },
+        () => scheduleLiveRefresh()
+      )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [userId, present]);
+  }, [userId, present, scheduleLiveRefresh]);
 
   const openInboxSheetGlobal = () => {
     setExpanded(false);
@@ -385,11 +440,22 @@ export default function DynamicIslandV42() {
     writeLiveActivityHidden(false);
     setActivityHidden(false);
     setExpanded(true);
+    loadLiveActivity();
   };
 
+  const openExpanded = () => {
+    triggerLightHaptic(8);
+    setExpanded(true);
+    loadLiveActivity();
+  };
+
+  const nowDate = useMemo(() => {
+    const [year, month, day] = todayKey.split('-').map(Number);
+    return new Date(year, month - 1, day, 12, 0, 0);
+  }, [todayKey]);
   const liveSummary = useMemo(
-    () => buildLiveActivitySummary({ ...activityData, now: new Date() }),
-    [activityData],
+    () => buildLiveActivitySummary({ ...activityData, now: nowDate }),
+    [activityData, nowDate],
   );
 
   const showNotchMiniPill =
@@ -398,7 +464,6 @@ export default function DynamicIslandV42() {
     && liveSummary.pendingInboxCount === 0;
 
   const hasTodayCashflow = liveSummary.todayIncome > 0 || liveSummary.todayExpense > 0;
-
   const meta = TONE_META[pill?.tone] || TONE_META.success;
   const Icon = meta.icon;
   const progressRatio = pill ? Math.min(1, Math.max(0, remainingMs / pill.durationMs)) : 0;
@@ -406,7 +471,9 @@ export default function DynamicIslandV42() {
   const actMeta = ACTIVITY_STATUS_META[liveSummary.status] || ACTIVITY_STATUS_META.calm;
   const ActIcon = actMeta.icon;
   const nextBill = liveSummary.upcomingBills[0] || null;
-  const nextBillDaysLeft = nextBill ? Math.max(0, Number(nextBill.due_date) - getDate(new Date())) : 0;
+  const nextBillDaysLeft = nextBill ? Math.max(0, Number(nextBill.due_date) - getDate(nowDate)) : 0;
+  const headerDateLabel = format(nowDate, 'd MMM', { locale: idLocale });
+  const monthNameLabel = format(nowDate, 'MMMM', { locale: idLocale });
 
   if (typeof document === 'undefined') return null;
 
@@ -417,28 +484,28 @@ export default function DynamicIslandV42() {
           type="button"
           onClick={() => setExpanded(false)}
           aria-label="Tutup Live Activity"
-          className="fixed inset-0 z-[10040] bg-slate-950/25 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[10040] bg-slate-950/28 backdrop-blur-[2px]"
         />
       )}
 
       <div
-        className="fixed z-[10050] top-[max(0.6rem,env(safe-area-inset-top))] md:top-[5.6rem] left-1/2 -translate-x-1/2 w-[min(94vw,430px)] pointer-events-none flex justify-center"
+        className="fixed z-[10050] top-[max(0.5rem,env(safe-area-inset-top))] md:top-[5.45rem] left-1/2 -translate-x-1/2 w-[min(92vw,396px)] pointer-events-none flex justify-center"
         aria-live="polite"
       >
         <AnimatePresence mode="wait">
           {pill ? (
             <motion.div
               key={pill.id}
-              initial={{ opacity: 0, y: -18, scale: 0.72 }}
+              initial={{ opacity: 0, y: -16, scale: 0.78 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -14, scale: 0.78 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.92 }}
+              exit={{ opacity: 0, y: -12, scale: 0.82 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.9 }}
               onMouseEnter={pauseTimer}
               onMouseLeave={resumeTimer}
               onFocusCapture={pauseTimer}
               onBlurCapture={resumeTimer}
-              style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
-              className="pointer-events-auto relative overflow-hidden w-full rounded-[26px] text-white border border-white/25 dark:border-white/30 ring-1 ring-black/40 shadow-[0_20px_54px_rgba(2,6,23,0.62),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl px-4 py-3 space-y-2.5"
+              style={{ backgroundColor: 'rgba(6, 8, 13, 0.96)' }}
+              className="pointer-events-auto relative overflow-hidden w-full rounded-[26px] text-white border border-white/[0.11] shadow-[0_22px_56px_-10px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl px-4 py-3 space-y-2.5"
             >
               <div className="flex items-center gap-3">
                 <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${meta.badge}`}>
@@ -453,8 +520,8 @@ export default function DynamicIslandV42() {
                         <span
                           className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-semibold tracking-wide ${
                             pill.type === 'income'
-                              ? 'bg-emerald-500/22 text-emerald-200'
-                              : 'bg-rose-500/22 text-rose-200'
+                              ? 'bg-emerald-500/20 text-emerald-200'
+                              : 'bg-rose-500/20 text-rose-200'
                           }`}
                         >
                           {pill.type === 'income' ? 'Masuk' : 'Keluar'}
@@ -473,7 +540,7 @@ export default function DynamicIslandV42() {
                     )}
                   </div>
                   {pill.subtitle && (
-                    <p className="text-[11px] text-slate-200 truncate mt-0.5">{pill.subtitle}</p>
+                    <p className="text-[11px] text-slate-300 truncate mt-0.5">{pill.subtitle}</p>
                   )}
                 </div>
 
@@ -481,7 +548,7 @@ export default function DynamicIslandV42() {
                   <button
                     type="button"
                     onClick={handleAction}
-                    className="shrink-0 min-h-[38px] px-3.5 rounded-full bg-[#ffffff] text-[#090d18] text-xs font-semibold hover:bg-[#e2e8f0] transition active:scale-[0.96]"
+                    className="shrink-0 min-h-[34px] px-3.5 rounded-full bg-white text-[#06080d] text-xs font-semibold hover:bg-slate-200 transition active:scale-[0.96]"
                   >
                     {pill.actionLabel}
                   </button>
@@ -491,7 +558,7 @@ export default function DynamicIslandV42() {
                   type="button"
                   onClick={dismiss}
                   aria-label="Tutup notifikasi"
-                  className="shrink-0 w-8 h-8 rounded-full text-slate-300 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition"
+                  className="shrink-0 w-7 h-7 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.10] inline-flex items-center justify-center transition"
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -502,133 +569,180 @@ export default function DynamicIslandV42() {
                   <button
                     type="button"
                     onClick={handleSecondaryAction}
-                    className="min-h-[38px] px-3.5 rounded-full bg-white/12 text-slate-100 text-xs font-semibold hover:bg-white/20 transition active:scale-[0.96]"
+                    className="min-h-[36px] px-3.5 rounded-full bg-white/[0.10] text-slate-100 text-xs font-semibold hover:bg-white/[0.18] transition active:scale-[0.96]"
                   >
                     {pill.secondaryActionLabel}
                   </button>
                   <button
                     type="button"
                     onClick={handleAction}
-                    className="min-h-[38px] px-4 rounded-full bg-[#ffffff] text-[#090d18] text-xs font-semibold hover:bg-[#e2e8f0] transition active:scale-[0.96]"
+                    className="min-h-[36px] px-4 rounded-full bg-white text-[#06080d] text-xs font-semibold hover:bg-slate-200 transition active:scale-[0.96]"
                   >
                     {pill.actionLabel}
                   </button>
                 </div>
               )}
 
-              {/* Progress hairline */}
               <motion.span
                 key={`${pill.id}-${timerKey}-${paused ? 'p' : 'r'}`}
                 aria-hidden="true"
                 initial={{ scaleX: progressRatio }}
                 animate={{ scaleX: paused ? progressRatio : 0 }}
                 transition={{ duration: paused ? 0 : remainingMs / 1000, ease: 'linear' }}
-                className={`block absolute bottom-0 left-3 right-3 h-[2px] origin-left rounded-full opacity-75 ${meta.bar}`}
+                className={`block absolute bottom-0 left-4 right-4 h-[2px] origin-left rounded-full opacity-75 ${meta.bar}`}
               />
             </motion.div>
           ) : expanded ? (
             <motion.div
               key="live-activity-expanded"
               layout
-              initial={{ opacity: 0, scale: 0.86, y: -8 }}
+              initial={{ opacity: 0, scale: 0.88, y: -8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.88, y: -8 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
+              exit={{ opacity: 0, scale: 0.9, y: -6 }}
+              transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+              style={{ backgroundColor: 'rgba(6, 8, 13, 0.96)' }}
               role="dialog"
-              aria-label="Kontrol Live Activity Lar Finance"
-              className="pointer-events-auto w-full rounded-[28px] text-white border border-white/25 dark:border-white/30 ring-1 ring-black/40 shadow-[0_22px_54px_rgba(2,6,23,0.62),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl p-4 space-y-3"
+              aria-label="Ringkasan Live Activity Lar Finance"
+              className="pointer-events-auto w-full rounded-[28px] text-white border border-white/[0.11] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl p-4 space-y-3"
             >
+              {/* Header */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <ActIcon size={15} className={actMeta.color} aria-hidden="true" />
-                  <span className="text-xs font-semibold tracking-tight text-white">Live Activity</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${actMeta.badge}`}>
-                    {actMeta.label}
+                  <span className="text-xs font-semibold tracking-tight text-white whitespace-nowrap">
+                    Hari ini · {headerDateLabel}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
+                    liveSummary.status === 'calm' ? 'bg-white/[0.08] text-slate-300' : actMeta.chip
+                  }`}
+                  >
+                    {liveSummary.status === 'calm' ? `${liveSummary.todayTxCount} tx` : actMeta.label}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setExpanded(false)}
-                  aria-label="Tutup panel Live Activity"
-                  className="w-8 h-8 rounded-full text-slate-300 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={minimizeCapsule}
+                    aria-label="Kecilkan Dynamic Island"
+                    title="Kecilkan"
+                    className="w-[30px] h-[30px] rounded-full text-slate-400 hover:text-white hover:bg-white/[0.10] inline-flex items-center justify-center transition"
+                  >
+                    <Minus size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(false)}
+                    aria-label="Tutup panel Live Activity"
+                    className="w-[30px] h-[30px] rounded-full text-slate-400 hover:text-white hover:bg-white/[0.10] inline-flex items-center justify-center transition"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
-              {/* Today's Pemasukan vs Pengeluaran */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-2xl bg-emerald-500/12 border border-emerald-400/20 p-3 min-w-0">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-200 uppercase tracking-wide">
-                    <ArrowDownLeft size={12} aria-hidden="true" />
+              {/* Today Cashflow Split (hairline divider, no nested boxes) */}
+              <div className="grid grid-cols-2 divide-x divide-white/[0.08] py-0.5">
+                <div className="pr-3 min-w-0">
+                  <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-white/45 flex items-center gap-1">
+                    <ArrowDownLeft size={11} className="text-emerald-400/90" aria-hidden="true" />
                     <span>Pemasukan</span>
-                  </div>
-                  <p className="lf-money text-sm font-semibold text-emerald-300 mt-1 truncate tabular-nums">
+                  </p>
+                  <p className={`lf-money text-[17px] font-semibold mt-1 truncate tabular-nums ${
+                    liveSummary.todayIncome > 0 ? 'text-emerald-300' : 'text-white/40'
+                  }`}
+                  >
                     +{rupiah(liveSummary.todayIncome)}
                   </p>
                 </div>
-                <div className="rounded-2xl bg-rose-500/12 border border-rose-400/20 p-3 min-w-0">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-rose-200 uppercase tracking-wide">
-                    <ArrowUpRight size={12} aria-hidden="true" />
+                <div className="pl-3.5 min-w-0">
+                  <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-white/45 flex items-center gap-1">
+                    <ArrowUpRight size={11} className="text-rose-400/90" aria-hidden="true" />
                     <span>Pengeluaran</span>
-                  </div>
-                  <p className="lf-money text-sm font-semibold text-rose-300 mt-1 truncate tabular-nums">
+                  </p>
+                  <p className={`lf-money text-[17px] font-semibold mt-1 truncate tabular-nums ${
+                    liveSummary.todayExpense > 0 ? 'text-rose-300' : 'text-white/40'
+                  }`}
+                  >
                     -{rupiah(liveSummary.todayExpense)}
                   </p>
                 </div>
               </div>
 
+              {/* Monthly Net Cashflow Line */}
+              <div className="border-t border-white/[0.08] pt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-400 truncate">
+                  Net {monthNameLabel} · {liveSummary.monthTxCount} tx
+                </span>
+                <span className={`lf-money font-semibold tabular-nums shrink-0 ${
+                  liveSummary.monthNet >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+                >
+                  {liveSummary.monthNet >= 0 ? '+' : '-'}{rupiah(Math.abs(liveSummary.monthNet))}
+                </span>
+              </div>
+
+              {/* Accurate Budget Strip */}
               {liveSummary.totalBudget > 0 && (
-                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-300">Sisa jatah hari ini</span>
-                    <span className={`lf-money font-semibold tabular-nums ${
-                      liveSummary.safeTodayRemaining < 0 ? 'text-rose-300' : 'text-emerald-300'
+                <div className="border-t border-white/[0.08] pt-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-300 truncate">
+                      {liveSummary.isMonthlyOverBudget
+                        ? `Budget ${liveSummary.topBudgetName || 'bulan ini'} · ${liveSummary.budgetMonthPct}%`
+                        : 'Sisa jatah harian'}
+                    </span>
+                    <span className={`lf-money font-semibold tabular-nums shrink-0 ${
+                      liveSummary.isMonthlyOverBudget || liveSummary.safeTodayRemaining < 0
+                        ? 'text-rose-300'
+                        : 'text-emerald-300'
                     }`}
                     >
-                      {liveSummary.safeTodayRemaining < 0
-                        ? `-${rupiah(Math.abs(liveSummary.safeTodayRemaining))}`
-                        : rupiah(liveSummary.safeTodayRemaining)}
+                      {liveSummary.isMonthlyOverBudget
+                        ? `Lewat ${rupiah(liveSummary.budgetOverAmount)}`
+                        : `${liveSummary.safeTodayRemaining < 0 ? '-' : ''}${rupiah(Math.abs(liveSummary.safeTodayRemaining))}`}
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-white/12 overflow-hidden">
+                  <div className="h-[3px] rounded-full bg-white/[0.12] overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${actMeta.bar}`}
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        liveSummary.isMonthlyOverBudget ? 'bg-rose-400' : actMeta.bar
+                      }`}
                       style={{ width: `${Math.min(100, liveSummary.pacingPct)}%` }}
                     />
                   </div>
-                  <p className="text-[10px] text-slate-300 tabular-nums">
-                    Terpakai budget {rupiah(liveSummary.spentToday)} · {liveSummary.daysRemaining} hari tersisa bulan ini
+                  <p className="text-[10px] text-white/45 tabular-nums">
+                    {liveSummary.isMonthlyOverBudget
+                      ? `Terpakai ${rupiah(liveSummary.budgetSpentMonth)} dari ${rupiah(liveSummary.budgetTotalMonth)} · ${liveSummary.daysRemaining} hari tersisa`
+                      : `Budget bulan ini ${rupiah(liveSummary.budgetSpentMonth)} / ${rupiah(liveSummary.budgetTotalMonth)} · ${liveSummary.daysRemaining} hari tersisa`}
                   </p>
                 </div>
               )}
 
+              {/* Inline Pending Inbox */}
               {liveSummary.pendingInboxCount > 0 && (
-                <div className="rounded-2xl bg-emerald-500/12 border border-emerald-400/20 p-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {liveSummary.pendingInboxCount} transaksi menunggu
-                    </p>
-                    <p className="text-[10px] text-emerald-200 truncate">
-                      Dari notifikasi bank / Kotak Masuk
+                <div className="border-t border-white/[0.08] pt-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-full bg-emerald-500/18 text-emerald-300 inline-flex items-center justify-center shrink-0">
+                      <Inbox size={12} aria-hidden="true" />
+                    </span>
+                    <p className="text-xs font-medium text-white truncate">
+                      {liveSummary.pendingInboxCount} antrean bank menunggu
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={openInboxSheetGlobal}
-                    className="shrink-0 min-h-[38px] px-3 rounded-full bg-[#ffffff] text-[#090d18] text-[11px] font-semibold active:scale-[0.96]"
+                    className="shrink-0 min-h-[32px] px-3 rounded-full bg-white text-[#06080d] text-[11px] font-semibold active:scale-[0.96]"
                   >
                     Buka
                   </button>
                 </div>
               )}
 
+              {/* Inline Upcoming Bill */}
               {nextBill && (
-                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 flex items-center justify-between gap-3">
+                <div className="border-t border-white/[0.08] pt-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{nextBill.name}</p>
-                    <p className="text-[10px] text-slate-300 truncate tabular-nums">
+                    <p className="text-xs font-medium text-white truncate">{nextBill.name}</p>
+                    <p className="text-[10px] text-white/50 truncate tabular-nums">
                       {nextBillDaysLeft === 0 ? 'Jatuh tempo hari ini' : `Jatuh tempo H-${nextBillDaysLeft}`} · {rupiah(nextBill.amount)}
                     </p>
                   </div>
@@ -638,21 +752,22 @@ export default function DynamicIslandV42() {
                       setExpanded(false);
                       navigate('/subscription');
                     }}
-                    className="shrink-0 min-h-[38px] px-3 rounded-full bg-white/15 text-white text-[11px] font-semibold hover:bg-white/25 active:scale-[0.96]"
+                    className="shrink-0 min-h-[32px] px-3 rounded-full bg-white/[0.12] text-white text-[11px] font-semibold hover:bg-white/[0.20] active:scale-[0.96]"
                   >
                     Bayar
                   </button>
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2 pt-0.5">
+              {/* Pill Action Footer */}
+              <div className="border-t border-white/[0.08] pt-3 grid grid-cols-[1fr_1fr_auto] gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setExpanded(false);
                     navigate('/input?type=income');
                   }}
-                  className="min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-colors"
+                  className="min-h-[40px] rounded-full bg-emerald-500/18 hover:bg-emerald-500/28 text-emerald-200 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-colors"
                 >
                   <span>+ Masuk</span>
                 </button>
@@ -662,32 +777,22 @@ export default function DynamicIslandV42() {
                     setExpanded(false);
                     navigate('/input?type=expense');
                   }}
-                  className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-colors"
+                  className="min-h-[40px] rounded-full bg-rose-500/18 hover:bg-rose-500/28 text-rose-200 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-colors"
                 >
                   <span>− Keluar</span>
                 </button>
                 <button
                   type="button"
-                  onClick={minimizeCapsule}
-                  className="min-h-[40px] rounded-xl bg-white/12 text-slate-200 text-[11px] font-medium inline-flex items-center justify-center gap-1 hover:bg-white/20 hover:text-white active:scale-[0.96] transition-colors"
-                  title="Kecilkan ke mini pill"
+                  onClick={() => {
+                    setExpanded(false);
+                    navigate('/wallet');
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-full bg-white/[0.09] hover:bg-white/[0.16] text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 active:scale-[0.96] transition-colors"
                 >
-                  <EyeOff size={12} aria-hidden="true" />
-                  <span>Kecilkan</span>
+                  <WalletCards size={13} aria-hidden="true" />
+                  <span>Dompet</span>
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setExpanded(false);
-                  navigate('/wallet');
-                }}
-                className="w-full min-h-[38px] rounded-xl bg-white/[0.06] border border-white/10 text-slate-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-white/12 transition-colors"
-              >
-                <WalletCards size={13} aria-hidden="true" />
-                <span>Lihat Saldo Semua Dompet</span>
-              </button>
             </motion.div>
           ) : showNotchMiniPill ? (
             <motion.button
@@ -695,76 +800,99 @@ export default function DynamicIslandV42() {
               layout
               type="button"
               onClick={expandFromMiniPill}
-              initial={{ opacity: 0, y: -8, scale: 0.9 }}
+              initial={{ opacity: 0, y: -6, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.9 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              style={{ backgroundColor: 'rgba(9, 13, 24, 0.92)' }}
+              exit={{ opacity: 0, y: -4, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              style={{ backgroundColor: 'rgba(6, 8, 13, 0.9)' }}
               aria-label="Buka kembali Dynamic Island"
-              className="pointer-events-auto h-6 px-3 rounded-full border border-white/25 text-slate-200 text-[10px] font-semibold shadow-[0_10px_24px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] inline-flex items-center gap-1.5 hover:scale-[1.04] active:scale-[0.96] transition-transform"
+              className="pointer-events-auto h-[20px] px-3 rounded-full border border-white/[0.12] shadow-[0_6px_16px_rgba(0,0,0,0.38)] inline-flex items-center justify-center hover:scale-[1.06] active:scale-[0.96] transition-transform"
             >
-              <span>Dynamic</span>
-              <ChevronDown size={11} aria-hidden="true" />
+              <span className="block w-6 h-[3px] rounded-full bg-white/40" aria-hidden="true" />
             </motion.button>
           ) : (
             <motion.button
               key="live-activity-compact"
               layout
               type="button"
-              onClick={() => {
-                triggerLightHaptic(8);
-                setExpanded(true);
-              }}
-              initial={{ opacity: 0, y: -10, scale: 0.9 }}
+              onClick={openExpanded}
+              initial={{ opacity: 0, y: -8, scale: 0.92 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.9 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              style={{ backgroundColor: 'rgba(9, 13, 24, 0.94)' }}
+              exit={{ opacity: 0, y: -6, scale: 0.92 }}
+              transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+              style={{ backgroundColor: 'rgba(6, 8, 13, 0.94)' }}
               aria-label={`Live Activity: ${liveSummary.compactLabel}. Ketuk untuk membuka ringkasan`}
-              className="pointer-events-auto min-h-[36px] px-3.5 rounded-full text-white border border-white/25 dark:border-white/30 shadow-[0_14px_36px_rgba(2,6,23,0.52),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl inline-flex items-center gap-2 hover:scale-[1.03] active:scale-[0.96] transition-transform"
+              className="pointer-events-auto h-[34px] px-3 rounded-full text-white border border-white/[0.11] shadow-[0_10px_28px_-6px_rgba(2,6,23,0.46),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl inline-flex items-center gap-2 hover:scale-[1.03] active:scale-[0.96] transition-transform"
             >
               {liveSummary.pendingInboxCount > 0 ? (
                 <>
-                  <Inbox size={13} className="text-emerald-300 shrink-0" aria-hidden="true" />
+                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-300 inline-flex items-center justify-center shrink-0">
+                    <Inbox size={11} aria-hidden="true" />
+                  </span>
                   <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
-                    {liveSummary.pendingInboxCount} antrean bank
+                    {liveSummary.pendingInboxCount} antrean
                   </span>
                 </>
               ) : hasTodayCashflow ? (
-                <span className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
-                  {liveSummary.todayIncome > 0 && (
-                    <span className="inline-flex items-center gap-1 text-emerald-300">
-                      <ArrowDownLeft size={12} aria-hidden="true" />
-                      <span>+{rupiah(liveSummary.todayIncome)}</span>
+                <>
+                  <span className="text-[10px] font-medium text-white/45 hidden min-[370px]:inline whitespace-nowrap">
+                    Hari ini
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
+                    {liveSummary.todayIncome > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                        <ArrowDownLeft size={11} aria-hidden="true" />
+                        <span>+{rupiah(liveSummary.todayIncome)}</span>
+                      </span>
+                    )}
+                    {liveSummary.todayIncome > 0 && liveSummary.todayExpense > 0 && (
+                      <span className="text-white/22" aria-hidden="true">·</span>
+                    )}
+                    {liveSummary.todayExpense > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-rose-300">
+                        <ArrowUpRight size={11} aria-hidden="true" />
+                        <span>-{rupiah(liveSummary.todayExpense)}</span>
+                      </span>
+                    )}
+                  </span>
+                  {liveSummary.isMonthlyOverBudget && (
+                    <span className="px-1.5 py-[1px] rounded-full bg-rose-500/22 text-rose-200 text-[9px] font-semibold whitespace-nowrap">
+                      Over
                     </span>
                   )}
-                  {liveSummary.todayIncome > 0 && liveSummary.todayExpense > 0 && (
-                    <span className="text-white/25" aria-hidden="true">·</span>
-                  )}
-                  {liveSummary.todayExpense > 0 && (
-                    <span className="inline-flex items-center gap-1 text-rose-300">
-                      <ArrowUpRight size={12} aria-hidden="true" />
-                      <span>-{rupiah(liveSummary.todayExpense)}</span>
-                    </span>
-                  )}
-                </span>
+                </>
               ) : (
                 <>
-                  <ActIcon size={13} className={actMeta.color} aria-hidden="true" />
-                  <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
-                    {liveSummary.compactLabel}
+                  <span className={`w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${
+                    liveSummary.isMonthlyOverBudget
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : liveSummary.upcomingBills.length > 0
+                        ? 'bg-sky-500/20 text-sky-300'
+                        : 'bg-white/[0.08] text-emerald-300'
+                  }`}
+                  >
+                    <ActIcon size={11} aria-hidden="true" />
+                  </span>
+                  <span className={`text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums ${
+                    liveSummary.isMonthlyOverBudget ? 'text-rose-200' : 'text-white'
+                  }`}
+                  >
+                    {liveSummary.isMonthlyOverBudget
+                      ? `Budget ${liveSummary.budgetMonthPct}%`
+                      : liveSummary.upcomingBills.length > 0
+                        ? liveSummary.compactLabel
+                        : `Hari ini ${rupiah(0)}`}
                   </span>
                   {liveSummary.totalBudget > 0 && (
-                    <span className="w-9 h-1 rounded-full bg-white/18 overflow-hidden shrink-0" aria-hidden="true">
+                    <span className="w-7 h-[3px] rounded-full bg-white/[0.14] overflow-hidden shrink-0" aria-hidden="true">
                       <span
-                        className={`block h-full rounded-full ${actMeta.bar}`}
+                        className={`block h-full rounded-full ${liveSummary.isMonthlyOverBudget ? 'bg-rose-400' : actMeta.bar}`}
                         style={{ width: `${Math.min(100, liveSummary.pacingPct)}%` }}
                       />
                     </span>
                   )}
                 </>
               )}
-              <ChevronDown size={12} className="text-slate-300 shrink-0" aria-hidden="true" />
             </motion.button>
           )}
         </AnimatePresence>

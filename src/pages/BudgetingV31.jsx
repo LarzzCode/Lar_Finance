@@ -8,6 +8,7 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { currentMonthRange, loadAccessibleCategories, rupiah } from '../lib/financeDataV35';
 import { confirmDialog } from '../lib/confirmDialogV40';
 import { calculateBudgetBurnMetrics, calculateGlobalSafeToSpend } from '../lib/goalsAndBurnRateV43';
+import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 import BudgetBurnGaugeV43 from '../components/BudgetBurnGaugeV43';
 
 export default function BudgetingV31() {
@@ -83,6 +84,7 @@ export default function BudgetingV31() {
       : await supabase.from('budgets').insert([payload]);
     setSaving(false);
     if (result.error) return toast.error(result.error.message);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     toast.success(editing ? 'Budget diperbarui' : 'Budget dibuat');
     close();
     load();
@@ -99,6 +101,7 @@ export default function BudgetingV31() {
     if (!ok) return;
     const { error } = await supabase.from('budgets').delete().eq('id', budget.id).eq('user_id', user.id);
     if (error) return toast.error(error.message);
+    dispatchUiEvent(UI_EVENTS.TRANSACTIONS_CHANGED);
     toast.success('Budget dihapus');
     load();
   };
