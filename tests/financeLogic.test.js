@@ -2064,6 +2064,35 @@ describe('iOS Tactile Craft & Auto-Shield V4.5 (iosCraftAndShieldV45)', () => {
     });
     assert.equal(calmState.status, 'calm');
     assert.equal(calmState.hasSignal, true);
+
+    // Unbudgeted transactions still populate todayIncome/todayExpense/todayNet/todayTxCount and keep Dynamic Island active
+    const unbudgetedTodayState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [],
+      transactions: [
+        { amount: 10000, category_id: 99, transaction_date: '2026-12-20', categories: { type: 'expense' } },
+        { amount: 2500, category_id: 98, transaction_date: '2026-12-20', categories: { type: 'expense' } },
+        { amount: 50000, category_id: 97, transaction_date: '2026-12-20', categories: { type: 'income' } },
+        { amount: 20000, category_id: 99, transaction_date: '2026-12-19', categories: { type: 'expense' } },
+      ],
+      subscriptions: [],
+      now,
+    });
+    assert.equal(unbudgetedTodayState.hasSignal, true);
+    assert.equal(unbudgetedTodayState.todayExpense, 12500);
+    assert.equal(unbudgetedTodayState.todayIncome, 50000);
+    assert.equal(unbudgetedTodayState.todayNet, 37500);
+    assert.equal(unbudgetedTodayState.todayTxCount, 3);
+
+    const emptyState = buildLiveActivitySummary({
+      inboxItems: [],
+      budgets: [],
+      transactions: [],
+      subscriptions: [],
+      now,
+    });
+    assert.equal(emptyState.hasSignal, true);
+    assert.equal(emptyState.todayTxCount, 0);
   });
 
   it('detects 10-min duplicate entries with offsetless UTC timestamps and 7-day refund/cashback matches', () => {

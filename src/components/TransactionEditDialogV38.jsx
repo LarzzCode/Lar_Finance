@@ -740,8 +740,8 @@ export default function TransactionEditDialogV38({
                       className={`min-h-[44px] py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition ${
                         active
                           ? key === 'expense'
-                            ? 'bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-300 shadow-sm'
-                            : 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                            ? 'bg-rose-600 text-white shadow-sm'
+                            : 'bg-emerald-600 text-white shadow-sm'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
@@ -755,12 +755,30 @@ export default function TransactionEditDialogV38({
               <div className="pt-5 pb-2 text-center">
                 <label
                   htmlFor={`${uid}-amount`}
-                  className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300 block mb-2"
+                  className={`text-[11px] font-semibold uppercase tracking-[0.14em] block mb-2 ${
+                    type === 'expense'
+                      ? 'text-rose-600 dark:text-rose-300'
+                      : 'text-emerald-700 dark:text-emerald-300'
+                  }`}
                 >
-                  {editingFullSplitGroup ? 'Total nominal grup split' : 'Nominal transaksi'}
+                  {editingFullSplitGroup
+                    ? 'Total nominal grup split'
+                    : type === 'expense'
+                      ? 'Nominal Pengeluaran'
+                      : 'Nominal Pemasukan'}
                 </label>
-                <div className="flex items-baseline justify-center gap-2">
-                  <span className="text-base sm:text-lg font-semibold text-slate-500 dark:text-slate-400">
+                <div className="inline-flex items-center justify-center gap-2 max-w-full">
+                  <span
+                    aria-hidden="true"
+                    className={`w-7 h-7 rounded-full text-base font-bold inline-flex items-center justify-center shrink-0 ${
+                      type === 'expense'
+                        ? 'bg-rose-500/14 text-rose-600 dark:text-rose-300'
+                        : 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {type === 'expense' ? '−' : '+'}
+                  </span>
+                  <span className="text-base sm:text-lg font-semibold text-slate-500 dark:text-slate-400 shrink-0">
                     Rp
                   </span>
                   <input
@@ -775,7 +793,7 @@ export default function TransactionEditDialogV38({
                       if (formError) setFormError('');
                     }}
                     placeholder="0"
-                    className={`lf-amount-input max-w-sm w-full text-center text-[2.25rem] sm:text-[2.9rem] font-semibold tracking-[-0.04em] ${
+                    className={`lf-amount-input max-w-sm flex-1 min-w-0 text-center text-[2.25rem] sm:text-[2.9rem] font-semibold tracking-[-0.04em] ${
                       type === 'expense'
                         ? 'text-rose-600 dark:text-rose-400'
                         : 'text-emerald-700 dark:text-emerald-400'

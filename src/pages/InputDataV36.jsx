@@ -880,23 +880,37 @@ export default function InputDataV36() {
               )}
             </section>
 
-            <section className="liquid-nav rounded-[2.3rem] p-5 md:p-6">
-              <div className="grid grid-cols-2 gap-2 p-1.5 rounded-[1.35rem] bg-white/35 dark:bg-white/[.03] border border-white/60 dark:border-white/10">
+            <section
+              className={`liquid-nav rounded-[2.3rem] p-5 md:p-6 transition-colors duration-200 ${
+                type === 'expense'
+                  ? 'bg-rose-500/[0.04] dark:bg-rose-500/[0.06]'
+                  : 'bg-emerald-500/[0.045] dark:bg-emerald-500/[0.07]'
+              }`}
+            >
+              <div className="grid grid-cols-2 gap-2 p-1.5 rounded-[1.35rem] bg-white/45 dark:bg-white/[.04] border border-white/65 dark:border-white/10">
                 {[
                   ['expense', 'Pengeluaran', ArrowUpRight],
                   ['income', 'Pemasukan', ArrowDownLeft],
-                ].map(([key, label, Icon]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => changeType(key)}
-                    className={`min-h-[44px] py-3 px-4 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 ${
-                      type === key ? 'liquid-nav-pill text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    <Icon size={15} aria-hidden="true" /> {label}
-                  </button>
-                ))}
+                ].map(([key, label, Icon]) => {
+                  const active = type === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => changeType(key)}
+                      className={`min-h-[44px] py-3 px-4 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+                        active
+                          ? key === 'expense'
+                            ? 'bg-rose-600 text-white shadow-sm'
+                            : 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon size={15} aria-hidden="true" /> {label}
+                    </button>
+                  );
+                })}
               </div>
 
               <AppleAmountKeypadV45
@@ -1209,7 +1223,18 @@ export default function InputDataV36() {
 
           <aside className="lg:sticky lg:top-28 space-y-4">
             <section className="liquid-nav rounded-[2.2rem] p-6 md:p-7">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Preview transaksi</p>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Preview transaksi</p>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
+                    type === 'expense'
+                      ? 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
+                      : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {type === 'expense' ? 'Pengeluaran · Uang keluar' : 'Pemasukan · Uang masuk'}
+                </span>
+              </div>
               <p className={`lf-money text-3xl font-semibold mt-2 ${
                 numericAmount === 0
                   ? 'text-slate-400'

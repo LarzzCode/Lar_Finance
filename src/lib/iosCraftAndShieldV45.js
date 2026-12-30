@@ -187,7 +187,23 @@ export function buildLiveActivitySummary({
   const safeSubs = Array.isArray(subscriptions) ? subscriptions : [];
 
   const monthPrefix = format(now, 'yyyy-MM');
+  const todayIso = format(now, 'yyyy-MM-dd');
   const monthTx = safeTx.filter((tx) => String(tx?.transaction_date || '').startsWith(monthPrefix));
+
+  let todayIncome = 0;
+  let todayExpense = 0;
+  let todayTxCount = 0;
+  for (const tx of monthTx) {
+    if (String(tx?.transaction_date || '').slice(0, 10) !== todayIso) continue;
+    const amt = Math.max(0, Number(tx?.amount || 0));
+    todayTxCount += 1;
+    if (tx?.categories?.type === 'income' || tx?.type === 'income') {
+      todayIncome += amt;
+    } else {
+      todayExpense += amt;
+    }
+  }
+  const todayNet = todayIncome - todayExpense;
 
   const pendingInboxCount = safeInbox.length;
   const safe = calculateGlobalSafeToSpend({ budgets: safeBudgets, transactions: monthTx, now });
@@ -225,17 +241,15 @@ export function buildLiveActivitySummary({
     compactLabel = safe.spentToday > 0 ? `${pacingPct}% jatah hari ini` : 'Jatah hari ini aman';
   }
 
-  const hasSignal =
-    pendingInboxCount > 0
-    || safe.totalBudget > 0
-    || upcomingBills.length > 0
-    || safe.spentToday > 0;
-
   return {
-    hasSignal,
+    hasSignal: true,
     status,
     compactLabel,
     pendingInboxCount,
+    todayIncome,
+    todayExpense,
+    todayNet,
+    todayTxCount,
     totalBudget: safe.totalBudget,
     spentToday: safe.spentToday,
     safePerDay: safe.safePerDay,

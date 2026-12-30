@@ -196,17 +196,41 @@ export default function AppleAmountKeypadV45({
       >
         <label
           htmlFor="transaction-amount"
-          className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 block mb-2.5"
+          className={`text-[10px] font-semibold uppercase tracking-[0.16em] block mb-2.5 ${
+            accentType === 'expense'
+              ? 'text-rose-600 dark:text-rose-300'
+              : 'text-emerald-700 dark:text-emerald-300'
+          }`}
         >
-          Nominal transaksi · hitung langsung (+ − × ÷)
+          {accentType === 'expense'
+            ? 'Nominal Pengeluaran · uang keluar'
+            : 'Nominal Pemasukan · uang masuk'}
         </label>
 
         <motion.div
           animate={{ x: swipeNudge, scale: digitTick > 0 ? [1.028, 1] : 1 }}
           transition={{ type: 'spring', stiffness: 520, damping: 32 }}
-          className="flex items-baseline justify-center gap-2 px-2 overflow-hidden"
+          className="inline-flex items-center justify-center gap-2 px-2 max-w-full overflow-hidden"
         >
-          <span className="text-base sm:text-lg font-medium text-slate-400 shrink-0">Rp</span>
+          <span
+            aria-hidden="true"
+            className={`w-8 h-8 rounded-full text-lg font-bold inline-flex items-center justify-center shrink-0 ${
+              accentType === 'expense'
+                ? 'bg-rose-500/14 text-rose-600 dark:text-rose-300'
+                : 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            {accentType === 'expense' ? '−' : '+'}
+          </span>
+          <span
+            className={`text-base sm:text-lg font-semibold shrink-0 ${
+              accentType === 'expense'
+                ? 'text-rose-500/80 dark:text-rose-300/80'
+                : 'text-emerald-600/80 dark:text-emerald-300/80'
+            }`}
+          >
+            Rp
+          </span>
           <input
             ref={inputRef}
             id="transaction-amount"
@@ -220,10 +244,10 @@ export default function AppleAmountKeypadV45({
             }}
             placeholder="0"
             style={{ fontSize: displayFontSize }}
-            className={`lf-amount-input max-w-full w-full text-center font-semibold tracking-[-0.05em] leading-none tabular-nums bg-transparent outline-none transition-[font-size] duration-150 ${
+            className={`lf-amount-input max-w-full flex-1 min-w-0 text-center font-semibold tracking-[-0.05em] leading-none tabular-nums bg-transparent outline-none transition-[font-size] duration-150 ${
               accentType === 'expense'
-                ? 'text-rose-500 dark:text-rose-400'
-                : 'text-emerald-600 dark:text-emerald-400'
+                ? 'text-rose-600 dark:text-rose-400 placeholder:text-rose-400/45'
+                : 'text-emerald-700 dark:text-emerald-400 placeholder:text-emerald-500/45'
             }`}
           />
         </motion.div>
@@ -356,7 +380,7 @@ export default function AppleAmountKeypadV45({
                     aria-label={btn.ariaLabel || btn.label}
                     className={`min-h-[52px] rounded-2xl touch-manipulation tabular-nums transition-transform active:scale-[0.93] disabled:opacity-35 flex items-center justify-center ${
                       isEval
-                        ? 'liquid-primary text-white text-xl font-semibold shadow-sm'
+                        ? `${accentType === 'expense' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white text-xl font-semibold shadow-sm`
                         : isOp
                           ? 'bg-slate-900/[0.07] dark:bg-white/[0.12] border border-slate-200/75 dark:border-white/14 text-slate-900 dark:text-white text-xl font-semibold hover:bg-slate-900/[0.11] dark:hover:bg-white/[0.16]'
                           : isUtil

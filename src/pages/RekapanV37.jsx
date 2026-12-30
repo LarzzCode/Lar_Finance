@@ -1529,9 +1529,14 @@ export default function RekapanV37() {
                                   )}
                                 </div>
                               </div>
-                              <p className={`lf-money shrink-0 text-right font-semibold text-sm sm:text-base whitespace-nowrap pl-2 tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
-                                {income ? '+' : '-'}{rupiah(tx.amount)}
-                              </p>
+                              <div className="shrink-0 text-right pl-2">
+                                <p className={`lf-money font-semibold text-sm sm:text-base whitespace-nowrap tabular-nums ${income ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-500'}`}>
+                                  {income ? '+' : '-'}{rupiah(tx.amount)}
+                                </p>
+                                <span className={`block text-[10px] font-semibold tracking-wide mt-0.5 ${income ? 'text-emerald-600/85 dark:text-emerald-300/85' : 'text-rose-500/85 dark:text-rose-400/85'}`}>
+                                  {income ? 'Masuk' : 'Keluar'}
+                                </span>
+                              </div>
                             </button>
 
                             {hasReceipt && (

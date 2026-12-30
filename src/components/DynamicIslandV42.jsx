@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
+  ArrowDownLeft,
   ArrowDownRight,
   ArrowRightLeft,
   ArrowUpRight,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   EyeOff,
   Inbox,
-  Plus,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -36,8 +38,8 @@ import { dispatchUiEvent, UI_EVENTS } from '../lib/uiEnhancementsV40';
 const TONE_META = {
   inbox: { icon: Inbox, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
   auto: { icon: Sparkles, badge: 'bg-sky-500/20 text-sky-300', bar: 'bg-sky-400' },
-  income: { icon: ArrowUpRight, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
-  expense: { icon: ArrowDownRight, badge: 'bg-rose-500/20 text-rose-300', bar: 'bg-rose-400' },
+  income: { icon: ArrowDownLeft, badge: 'bg-emerald-500/20 text-emerald-300', bar: 'bg-emerald-400' },
+  expense: { icon: ArrowUpRight, badge: 'bg-rose-500/20 text-rose-300', bar: 'bg-rose-400' },
   transfer: { icon: ArrowRightLeft, badge: 'bg-sky-500/20 text-sky-300', bar: 'bg-sky-400' },
   trash: { icon: Trash2, badge: 'bg-amber-500/20 text-amber-300', bar: 'bg-amber-400' },
   shield: { icon: ShieldAlert, badge: 'bg-amber-500/20 text-amber-300', bar: 'bg-amber-400' },
@@ -371,11 +373,18 @@ export default function DynamicIslandV42() {
     }
   };
 
-  const toggleHideCapsule = () => {
+  const minimizeCapsule = () => {
     triggerLightHaptic(8);
     writeLiveActivityHidden(true);
     setActivityHidden(true);
     setExpanded(false);
+  };
+
+  const expandFromMiniPill = () => {
+    triggerLightHaptic(8);
+    writeLiveActivityHidden(false);
+    setActivityHidden(false);
+    setExpanded(true);
   };
 
   const liveSummary = useMemo(
@@ -383,10 +392,12 @@ export default function DynamicIslandV42() {
     [activityData],
   );
 
-  const showLiveCapsule =
+  const showNotchMiniPill =
     !pill
-    && liveSummary.hasSignal
-    && (!activityHidden || liveSummary.pendingInboxCount > 0);
+    && activityHidden
+    && liveSummary.pendingInboxCount === 0;
+
+  const hasTodayCashflow = liveSummary.todayIncome > 0 || liveSummary.todayExpense > 0;
 
   const meta = TONE_META[pill?.tone] || TONE_META.success;
   const Icon = meta.icon;
@@ -397,19 +408,21 @@ export default function DynamicIslandV42() {
   const nextBill = liveSummary.upcomingBills[0] || null;
   const nextBillDaysLeft = nextBill ? Math.max(0, Number(nextBill.due_date) - getDate(new Date())) : 0;
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <>
       {expanded && !pill && (
         <button
           type="button"
           onClick={() => setExpanded(false)}
           aria-label="Tutup Live Activity"
-          className="fixed inset-0 z-[10040] bg-slate-950/20 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[10040] bg-slate-950/25 backdrop-blur-[2px]"
         />
       )}
 
       <div
-        className="fixed z-[10050] top-[max(0.55rem,env(safe-area-inset-top))] md:top-[4.85rem] left-1/2 -translate-x-1/2 w-[min(94vw,430px)] pointer-events-none flex justify-center"
+        className="fixed z-[10050] top-[max(0.6rem,env(safe-area-inset-top))] md:top-[5.6rem] left-1/2 -translate-x-1/2 w-[min(94vw,430px)] pointer-events-none flex justify-center"
         aria-live="polite"
       >
         <AnimatePresence mode="wait">
@@ -425,7 +438,7 @@ export default function DynamicIslandV42() {
               onFocusCapture={pauseTimer}
               onBlurCapture={resumeTimer}
               style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
-              className="pointer-events-auto relative overflow-hidden w-full rounded-[26px] text-white border border-white/15 ring-1 ring-black/40 shadow-[0_20px_54px_rgba(2,6,23,0.62)] backdrop-blur-xl px-4 py-3 space-y-2.5"
+              className="pointer-events-auto relative overflow-hidden w-full rounded-[26px] text-white border border-white/25 dark:border-white/30 ring-1 ring-black/40 shadow-[0_20px_54px_rgba(2,6,23,0.62),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl px-4 py-3 space-y-2.5"
             >
               <div className="flex items-center gap-3">
                 <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${meta.badge}`}>
@@ -434,7 +447,20 @@ export default function DynamicIslandV42() {
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[13px] font-semibold truncate text-white">{pill.title}</p>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="text-[13px] font-semibold truncate text-white">{pill.title}</p>
+                      {(pill.type === 'income' || pill.type === 'expense') && (
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-semibold tracking-wide ${
+                            pill.type === 'income'
+                              ? 'bg-emerald-500/22 text-emerald-200'
+                              : 'bg-rose-500/22 text-rose-200'
+                          }`}
+                        >
+                          {pill.type === 'income' ? 'Masuk' : 'Keluar'}
+                        </span>
+                      )}
+                    </div>
                     {pill.amount != null && Number.isFinite(pill.amount) && (
                       <span
                         className={`lf-money text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums ${
@@ -500,172 +526,250 @@ export default function DynamicIslandV42() {
                 className={`block absolute bottom-0 left-3 right-3 h-[2px] origin-left rounded-full opacity-75 ${meta.bar}`}
               />
             </motion.div>
-          ) : showLiveCapsule ? (
-            expanded ? (
-              <motion.div
-                key="live-activity-expanded"
-                layout
-                initial={{ opacity: 0, scale: 0.86, y: -8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.88, y: -8 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
-                role="dialog"
-                aria-label="Kontrol Live Activity Lar Finance"
-                className="pointer-events-auto w-full rounded-[28px] text-white border border-white/15 ring-1 ring-black/40 shadow-[0_22px_54px_rgba(2,6,23,0.62)] backdrop-blur-xl p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ActIcon size={15} className={actMeta.color} aria-hidden="true" />
-                    <span className="text-xs font-semibold tracking-tight text-white">Live Activity</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${actMeta.badge}`}>
-                      {actMeta.label}
+          ) : expanded ? (
+            <motion.div
+              key="live-activity-expanded"
+              layout
+              initial={{ opacity: 0, scale: 0.86, y: -8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.88, y: -8 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              style={{ backgroundColor: 'rgba(9, 13, 24, 0.96)' }}
+              role="dialog"
+              aria-label="Kontrol Live Activity Lar Finance"
+              className="pointer-events-auto w-full rounded-[28px] text-white border border-white/25 dark:border-white/30 ring-1 ring-black/40 shadow-[0_22px_54px_rgba(2,6,23,0.62),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ActIcon size={15} className={actMeta.color} aria-hidden="true" />
+                  <span className="text-xs font-semibold tracking-tight text-white">Live Activity</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${actMeta.badge}`}>
+                    {actMeta.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(false)}
+                  aria-label="Tutup panel Live Activity"
+                  className="w-8 h-8 rounded-full text-slate-300 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Today's Pemasukan vs Pengeluaran */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl bg-emerald-500/12 border border-emerald-400/20 p-3 min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-200 uppercase tracking-wide">
+                    <ArrowDownLeft size={12} aria-hidden="true" />
+                    <span>Pemasukan</span>
+                  </div>
+                  <p className="lf-money text-sm font-semibold text-emerald-300 mt-1 truncate tabular-nums">
+                    +{rupiah(liveSummary.todayIncome)}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-rose-500/12 border border-rose-400/20 p-3 min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-rose-200 uppercase tracking-wide">
+                    <ArrowUpRight size={12} aria-hidden="true" />
+                    <span>Pengeluaran</span>
+                  </div>
+                  <p className="lf-money text-sm font-semibold text-rose-300 mt-1 truncate tabular-nums">
+                    -{rupiah(liveSummary.todayExpense)}
+                  </p>
+                </div>
+              </div>
+
+              {liveSummary.totalBudget > 0 && (
+                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-300">Sisa jatah hari ini</span>
+                    <span className={`lf-money font-semibold tabular-nums ${
+                      liveSummary.safeTodayRemaining < 0 ? 'text-rose-300' : 'text-emerald-300'
+                    }`}
+                    >
+                      {liveSummary.safeTodayRemaining < 0
+                        ? `-${rupiah(Math.abs(liveSummary.safeTodayRemaining))}`
+                        : rupiah(liveSummary.safeTodayRemaining)}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setExpanded(false)}
-                    aria-label="Tutup panel Live Activity"
-                    className="w-8 h-8 rounded-full text-slate-300 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition"
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-
-                {liveSummary.totalBudget > 0 && (
-                  <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-300">Sisa jatah hari ini</span>
-                      <span className={`lf-money font-semibold tabular-nums ${
-                        liveSummary.safeTodayRemaining < 0 ? 'text-rose-300' : 'text-emerald-300'
-                      }`}
-                      >
-                        {liveSummary.safeTodayRemaining < 0
-                          ? `-${rupiah(Math.abs(liveSummary.safeTodayRemaining))}`
-                          : rupiah(liveSummary.safeTodayRemaining)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-white/12 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${actMeta.bar}`}
-                        style={{ width: `${Math.min(100, liveSummary.pacingPct)}%` }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-slate-300 tabular-nums">
-                      Terpakai {rupiah(liveSummary.spentToday)} · {liveSummary.daysRemaining} hari tersisa bulan ini
-                    </p>
-                  </div>
-                )}
-
-                {liveSummary.pendingInboxCount > 0 && (
-                  <div className="rounded-2xl bg-emerald-500/12 border border-emerald-400/20 p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white truncate">
-                        {liveSummary.pendingInboxCount} transaksi menunggu
-                      </p>
-                      <p className="text-[10px] text-emerald-200 truncate">
-                        Dari notifikasi bank / Kotak Masuk
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={openInboxSheetGlobal}
-                      className="shrink-0 min-h-[38px] px-3 rounded-full bg-[#ffffff] text-[#090d18] text-[11px] font-semibold active:scale-[0.96]"
-                    >
-                      Buka
-                    </button>
-                  </div>
-                )}
-
-                {nextBill && (
-                  <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white truncate">{nextBill.name}</p>
-                      <p className="text-[10px] text-slate-300 truncate tabular-nums">
-                        {nextBillDaysLeft === 0 ? 'Jatuh tempo hari ini' : `Jatuh tempo H-${nextBillDaysLeft}`} · {rupiah(nextBill.amount)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpanded(false);
-                        navigate('/subscription');
-                      }}
-                      className="shrink-0 min-h-[38px] px-3 rounded-full bg-white/15 text-white text-[11px] font-semibold hover:bg-white/25 active:scale-[0.96]"
-                    >
-                      Bayar
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-3 gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpanded(false);
-                      navigate('/input');
-                    }}
-                    className="min-h-[40px] rounded-xl bg-[#ffffff] text-[#090d18] text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96]"
-                  >
-                    <Plus size={13} aria-hidden="true" />
-                    <span>Catat</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpanded(false);
-                      navigate('/wallet');
-                    }}
-                    className="min-h-[40px] rounded-xl bg-white/12 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-white/20 active:scale-[0.96]"
-                  >
-                    <WalletCards size={13} aria-hidden="true" />
-                    <span>Dompet</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleHideCapsule}
-                    className="min-h-[40px] rounded-xl bg-white/8 text-slate-300 text-[11px] font-medium inline-flex items-center justify-center gap-1 hover:bg-white/16 hover:text-white active:scale-[0.96]"
-                    title="Sembunyikan kapsul sampai ada antrean baru"
-                  >
-                    <EyeOff size={13} aria-hidden="true" />
-                    <span>Tutup</span>
-                  </button>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.button
-                key="live-activity-compact"
-                layout
-                type="button"
-                onClick={() => {
-                  triggerLightHaptic(8);
-                  setExpanded(true);
-                }}
-                initial={{ opacity: 0, y: -10, scale: 0.9 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8, scale: 0.9 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                style={{ backgroundColor: 'rgba(9, 13, 24, 0.92)' }}
-                aria-label={`Live Activity: ${liveSummary.compactLabel}. Ketuk untuk membuka ringkasan`}
-                className="pointer-events-auto h-8 px-3.5 rounded-full text-white border border-white/15 shadow-[0_10px_28px_rgba(2,6,23,0.42)] backdrop-blur-xl inline-flex items-center gap-2 hover:scale-[1.03] active:scale-[0.96] transition-transform"
-              >
-                <ActIcon size={13} className={actMeta.color} aria-hidden="true" />
-                <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
-                  {liveSummary.compactLabel}
-                </span>
-                {liveSummary.totalBudget > 0 && (
-                  <span className="w-9 h-1 rounded-full bg-white/18 overflow-hidden shrink-0" aria-hidden="true">
-                    <span
-                      className={`block h-full rounded-full ${actMeta.bar}`}
+                  <div className="h-1.5 rounded-full bg-white/12 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${actMeta.bar}`}
                       style={{ width: `${Math.min(100, liveSummary.pacingPct)}%` }}
                     />
+                  </div>
+                  <p className="text-[10px] text-slate-300 tabular-nums">
+                    Terpakai budget {rupiah(liveSummary.spentToday)} · {liveSummary.daysRemaining} hari tersisa bulan ini
+                  </p>
+                </div>
+              )}
+
+              {liveSummary.pendingInboxCount > 0 && (
+                <div className="rounded-2xl bg-emerald-500/12 border border-emerald-400/20 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {liveSummary.pendingInboxCount} transaksi menunggu
+                    </p>
+                    <p className="text-[10px] text-emerald-200 truncate">
+                      Dari notifikasi bank / Kotak Masuk
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openInboxSheetGlobal}
+                    className="shrink-0 min-h-[38px] px-3 rounded-full bg-[#ffffff] text-[#090d18] text-[11px] font-semibold active:scale-[0.96]"
+                  >
+                    Buka
+                  </button>
+                </div>
+              )}
+
+              {nextBill && (
+                <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">{nextBill.name}</p>
+                    <p className="text-[10px] text-slate-300 truncate tabular-nums">
+                      {nextBillDaysLeft === 0 ? 'Jatuh tempo hari ini' : `Jatuh tempo H-${nextBillDaysLeft}`} · {rupiah(nextBill.amount)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpanded(false);
+                      navigate('/subscription');
+                    }}
+                    className="shrink-0 min-h-[38px] px-3 rounded-full bg-white/15 text-white text-[11px] font-semibold hover:bg-white/25 active:scale-[0.96]"
+                  >
+                    Bayar
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    navigate('/input?type=income');
+                  }}
+                  className="min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-colors"
+                >
+                  <span>+ Masuk</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    navigate('/input?type=expense');
+                  }}
+                  className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-colors"
+                >
+                  <span>− Keluar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={minimizeCapsule}
+                  className="min-h-[40px] rounded-xl bg-white/12 text-slate-200 text-[11px] font-medium inline-flex items-center justify-center gap-1 hover:bg-white/20 hover:text-white active:scale-[0.96] transition-colors"
+                  title="Kecilkan ke mini pill"
+                >
+                  <EyeOff size={12} aria-hidden="true" />
+                  <span>Kecilkan</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setExpanded(false);
+                  navigate('/wallet');
+                }}
+                className="w-full min-h-[38px] rounded-xl bg-white/[0.06] border border-white/10 text-slate-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-white/12 transition-colors"
+              >
+                <WalletCards size={13} aria-hidden="true" />
+                <span>Lihat Saldo Semua Dompet</span>
+              </button>
+            </motion.div>
+          ) : showNotchMiniPill ? (
+            <motion.button
+              key="live-activity-mini"
+              layout
+              type="button"
+              onClick={expandFromMiniPill}
+              initial={{ opacity: 0, y: -8, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              style={{ backgroundColor: 'rgba(9, 13, 24, 0.92)' }}
+              aria-label="Buka kembali Dynamic Island"
+              className="pointer-events-auto h-6 px-3 rounded-full border border-white/25 text-slate-200 text-[10px] font-semibold shadow-[0_10px_24px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] inline-flex items-center gap-1.5 hover:scale-[1.04] active:scale-[0.96] transition-transform"
+            >
+              <span>Dynamic</span>
+              <ChevronDown size={11} aria-hidden="true" />
+            </motion.button>
+          ) : (
+            <motion.button
+              key="live-activity-compact"
+              layout
+              type="button"
+              onClick={() => {
+                triggerLightHaptic(8);
+                setExpanded(true);
+              }}
+              initial={{ opacity: 0, y: -10, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              style={{ backgroundColor: 'rgba(9, 13, 24, 0.94)' }}
+              aria-label={`Live Activity: ${liveSummary.compactLabel}. Ketuk untuk membuka ringkasan`}
+              className="pointer-events-auto min-h-[36px] px-3.5 rounded-full text-white border border-white/25 dark:border-white/30 shadow-[0_14px_36px_rgba(2,6,23,0.52),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl inline-flex items-center gap-2 hover:scale-[1.03] active:scale-[0.96] transition-transform"
+            >
+              {liveSummary.pendingInboxCount > 0 ? (
+                <>
+                  <Inbox size={13} className="text-emerald-300 shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
+                    {liveSummary.pendingInboxCount} antrean bank
                   </span>
-                )}
-              </motion.button>
-            )
-          ) : null}
+                </>
+              ) : hasTodayCashflow ? (
+                <span className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
+                  {liveSummary.todayIncome > 0 && (
+                    <span className="inline-flex items-center gap-1 text-emerald-300">
+                      <ArrowDownLeft size={12} aria-hidden="true" />
+                      <span>+{rupiah(liveSummary.todayIncome)}</span>
+                    </span>
+                  )}
+                  {liveSummary.todayIncome > 0 && liveSummary.todayExpense > 0 && (
+                    <span className="text-white/25" aria-hidden="true">·</span>
+                  )}
+                  {liveSummary.todayExpense > 0 && (
+                    <span className="inline-flex items-center gap-1 text-rose-300">
+                      <ArrowUpRight size={12} aria-hidden="true" />
+                      <span>-{rupiah(liveSummary.todayExpense)}</span>
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <>
+                  <ActIcon size={13} className={actMeta.color} aria-hidden="true" />
+                  <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap tabular-nums">
+                    {liveSummary.compactLabel}
+                  </span>
+                  {liveSummary.totalBudget > 0 && (
+                    <span className="w-9 h-1 rounded-full bg-white/18 overflow-hidden shrink-0" aria-hidden="true">
+                      <span
+                        className={`block h-full rounded-full ${actMeta.bar}`}
+                        style={{ width: `${Math.min(100, liveSummary.pacingPct)}%` }}
+                      />
+                    </span>
+                  )}
+                </>
+              )}
+              <ChevronDown size={12} className="text-slate-300 shrink-0" aria-hidden="true" />
+            </motion.button>
+          )}
         </AnimatePresence>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
